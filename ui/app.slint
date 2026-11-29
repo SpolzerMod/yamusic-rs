@@ -332,7 +332,7 @@ export component AppWindow inherits Window {
         y: 0;
         width: parent.width - self.x - 4 * 46px;
         height: new-vibe && !App.fullscreen ? 20px : top;
-        // Start native dragging only after movement so Windows does not consume plain clicks.
+        // Системное перетаскивание забирает отпускание кнопки, поэтому начинается только после сдвига.
         property <bool> dragging;
         moved => {
             if self.pressed && !dragging && (abs(self.mouse-x - self.pressed-x) >= 4px || abs(self.mouse-y - self.pressed-y) >= 4px) {
