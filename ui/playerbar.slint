@@ -1,7 +1,7 @@
 // Нижний плеер.
 
 import { Theme } from "theme.slint";
-import { Icons, Icon, BarButton, Cover, ArtistLinks, ExplicitMark, PlaybackProgress } from "widgets.slint";
+import { Icons, Icon, BarButton, Cover, ArtistLinks, ExplicitMark } from "widgets.slint";
 import { App, T } from "state.slint";
 import { VolumePopup } from "popups.slint";
 
@@ -23,8 +23,7 @@ component BarPlayButton inherits TransportButton {
 
 // Нижний плеер. Фон — цвет обложки (hsl с яркостью 20%), прогресс закрашивает фон слева направо.
 export component PlayerBar inherits Rectangle {
-    playback := PlaybackProgress {}
-    property <float> progress: playback.fraction;
+    property <float> progress: App.duration > 0 ? App.position / App.duration : 0;
     property <float> drag-progress: -1;
     property <float> shown: drag-progress >= 0 ? drag-progress : progress;
     property <brush> ink: #ffffff80;
@@ -268,8 +267,7 @@ export component MiniPlayer inherits Rectangle {
     property <bool> on: App.has-track;
     property <float> seek-fraction: max(0, min(1, seek.mouse-x / seek.width));
     property <bool> seeking;
-    property <float> shown: seeking ? seek-fraction : playback.fraction;
-    playback := PlaybackProgress {}
+    property <float> shown: seeking ? seek-fraction : App.duration > 0 ? App.position / App.duration : 0;
     background: on ? App.tint : Theme.background-color-primary-enabled-player;
     animate background { duration: App.motion ? Theme.duration-transition : 0ms; }
 
