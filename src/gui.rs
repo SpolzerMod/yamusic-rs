@@ -2,6 +2,7 @@
 
 slint::include_modules!();
 
+mod album_about;
 mod history_ui;
 mod keys;
 mod landing_ui;
@@ -656,6 +657,10 @@ impl Ctx {
                         app.set_list_cover(Image::default());
                         app.set_list_label(SharedString::new());
                         app.set_list_label_id(SharedString::new());
+                        // Другой подкаст открывается на вкладке «О подкасте», как у оригинала.
+                        app.set_list_tab(0);
+                        app.set_list_tabs(ModelRc::default());
+                        app.set_list_about(ModelRc::default());
                     }
                 }
                 self.refresh_list();
@@ -855,6 +860,7 @@ impl Ctx {
                                 round: true,
                                 explicit: false,
                                 target: format!("artist:{}", a.id),
+                                kind: String::new(),
                             })
                             .collect();
                         let model = c.card_model("my-artists", &cards, 178.0);
@@ -1068,6 +1074,8 @@ impl Ctx {
             ))),
             shift: 0,
             num: 0,
+            date: SharedString::new(),
+            soon: false,
         }
     }
 
@@ -1200,6 +1208,7 @@ impl Ctx {
             Some("new-episodes") => app.set_list_kind("plain".into()),
             _ => {}
         }
+        self.show_album_about(l);
         app.set_list_title(l.title.clone().into());
         if l.playlist.is_some() && self.st.borrow().rename_key.is_some() && self.st.borrow().rename_key == self.st.borrow().list_key {
             self.st.borrow_mut().rename_key = None;
@@ -1288,6 +1297,7 @@ impl Ctx {
                 }
             }
         }
+        album_about::set_episode_dates(l, &view, &mut items);
         self.ui().global::<App>().set_list_disks(ModelRc::from(Rc::new(VecModel::from(heads))));
         self.st.borrow_mut().view = view;
         self.tracks.set_vec(items);
@@ -1829,6 +1839,7 @@ fn check_updates(weak: &slint::Weak<AppWindow>) {
         app.set_update_failed(res.is_err());
         let status = match res {
             Ok(Some(r)) => {
+                app.set_update_can_install(cfg!(windows) && r.exe.is_some());
                 app.set_update_version(r.version.clone().into());
                 let status = format!("Проверено в {time}: доступна версия {}", r.version);
                 UPDATE.with(|u| *u.borrow_mut() = Some(r));
@@ -1878,8 +1889,10 @@ fn start_updates(ui: &AppWindow) {
     });
     ui.global::<App>().on_update_install(|| {
         let Some(r) = UPDATE.with(|u| u.borrow().clone()) else { return };
-        // В релизе нет exe — обновить можно только руками, ведём на страницу.
-        if r.exe.is_none() {
+        let notify_only = CTX.with(|c| {
+            c.borrow().as_ref().is_some_and(|c| c.st.borrow().cfg.update_notify_only)
+        });
+        if notify_only || !cfg!(windows) || r.exe.is_none() {
             sys::open_url(&r.page);
             return;
         }
@@ -2120,6 +2133,9 @@ pub fn run(start_hidden: bool) -> Result<(), slint::PlatformError> {
     ui.global::<T>().set_lang(cfg.lang.clone().into());
     ui.global::<T>().on_tr(|s: SharedString| SharedString::from(crate::i18n::tr(s.as_str())));
     app.set_nav_collapsed(cfg.navbar_collapsed);
+    app.set_hide_nav_trends(cfg.hide_nav_trends);
+    app.set_hide_nav_concerts(cfg.hide_nav_concerts);
+    app.set_hide_nav_nonmusic(cfg.hide_nav_nonmusic);
 
     let discord = crate::discord::Discord::spawn(
         player.clone(),
@@ -2128,6 +2144,8 @@ pub fn run(start_hidden: bool) -> Result<(), slint::PlatformError> {
     app.set_discord_on(cfg.discord_enabled);
     app.set_autostart(sys::autostart_enabled());
     app.set_check_updates(cfg.check_updates);
+    app.set_update_install_supported(cfg!(windows));
+    app.set_update_notify_only(cfg.update_notify_only);
     app.set_allow_explicit(cfg.allow_explicit);
     app.set_linux(cfg!(target_os = "linux"));
     app.set_translations(crate::i18n::available());
@@ -2940,6 +2958,7 @@ fn card_from_artist(a: &crate::api::Artist) -> Card {
         round: true,
         explicit: false,
         target: format!("artist:{}", a.id),
+        kind: String::new(),
     }
 }
 
@@ -2953,6 +2972,7 @@ fn card_from_album(a: &Album) -> Card {
         round: false,
         explicit: false,
         target: format!("album:{}", a.id),
+        kind: a.kind.clone(),
     }
 }
 
@@ -2966,6 +2986,7 @@ fn card_from_playlist(p: &Playlist) -> Card {
         round: false,
         explicit: false,
         target: format!("playlist:{}:{}", p.uid, p.kind),
+        kind: String::new(),
     }
 }
 
@@ -3162,7 +3183,7 @@ impl Ctx {
             .iter()
             .map(|c| CardItem {
                 title: c.title.clone().into(),
-                playlist_target: playlist_cards::card_target(&c.target),
+                playlist_target: playlist_cards::card_target(&c.target, &c.kind),
                 subtitle: c.subtitle.clone().into(),
                 round: c.round,
                 year: c.year.clone().into(),
@@ -3643,6 +3664,25 @@ impl Ctx {
                 st.cfg.wave_motion = on;
                 st.cfg.save();
             }
+            "nav-trends" | "nav-concerts" | "nav-nonmusic" => {
+                let mut st = self.st.borrow_mut();
+                let cfg = &mut st.cfg;
+                match id {
+                    "nav-trends" => {
+                        cfg.hide_nav_trends = !cfg.hide_nav_trends;
+                        app.set_hide_nav_trends(cfg.hide_nav_trends);
+                    }
+                    "nav-concerts" => {
+                        cfg.hide_nav_concerts = !cfg.hide_nav_concerts;
+                        app.set_hide_nav_concerts(cfg.hide_nav_concerts);
+                    }
+                    _ => {
+                        cfg.hide_nav_nonmusic = !cfg.hide_nav_nonmusic;
+                        app.set_hide_nav_nonmusic(cfg.hide_nav_nonmusic);
+                    }
+                }
+                cfg.save();
+            }
             "download-flac" => {
                 let on = !app.get_download_flac();
                 app.set_download_flac(on);
@@ -3684,6 +3724,13 @@ impl Ctx {
                     self.toast("Не удалось изменить автозапуск");
                 }
             }
+            "update-notify-only" => {
+                let on = !app.get_update_notify_only();
+                app.set_update_notify_only(on);
+                let mut st = self.st.borrow_mut();
+                st.cfg.update_notify_only = on;
+                st.cfg.save();
+            }
             "check-updates" => {
                 let on = !app.get_check_updates();
                 app.set_check_updates(on);
@@ -3718,21 +3765,9 @@ impl Ctx {
             false,
         )];
         if !likes && !app.get_list_own() {
-            // У подкаста и книги вместо лайка подписка, как ContextMenu подписки оригинала
-            // (модули 44988 и 108).
-            let label = match (l.album.as_ref().map(|a| a.kind.as_str()), liked) {
-                (Some("podcast"), false) => "Подписаться на подкаст",
-                (Some("podcast"), true) => "Вы подписаны",
-                (Some("audiobook"), false) => "Добавить на полку",
-                (Some("audiobook"), true) => "Убрать с полки",
-                (Some("fairy-tale"), false) => "Нравится",
-                (Some("fairy-tale"), true) => "Не нравится",
-                (_, false) => "Нравится",
-                (_, true) => "Удалить из коллекции",
-            };
             items.push(self.menu_entry(
                 "list-like",
-                label,
+                playlist_cards::like_label(l.album.as_ref().map(|a| a.kind.as_str()), liked),
                 if liked { icons.get_m_liked() } else { icons.get_m_like() },
                 false,
             ));
@@ -4100,6 +4135,10 @@ impl Ctx {
             return;
         }
         let Some(a) = &l.album else { return };
+        if playlist_cards::is_nonmusic(&a.kind) {
+            self.toggle_subscription(&a.id, &a.kind, &l.title, a.cover.as_deref());
+            return;
+        }
         let Some(net) = self.st.borrow().net.clone() else { return };
         let uid = self.st.borrow().uid.clone();
         let ui = self.ui();
@@ -4117,33 +4156,6 @@ impl Ctx {
             }
         }
         let title = l.title.clone();
-        // Подкаст, книга и сказка: тост с обложкой и ссылками (`notifications-info.*-collection`,
-        // модуль 96295), ошибка — `error-messages.error-during-action` (модуль 92966).
-        if let Some(a) = l.album.as_ref().filter(|a| matches!(a.kind.as_str(), "podcast" | "audiobook" | "fairy-tale")) {
-            let (kind_word, cover) = (a.kind.clone(), a.cover.clone());
-            std::thread::spawn(move || {
-                let saved = net.api.like_entity(&uid, "albums", &id, !liked);
-                if saved.is_ok() {
-                    net.refresh("collection");
-                }
-                let _ = slint::invoke_from_event_loop(move || with_ctx(|c| match saved {
-                    Ok(()) => c.subscribe_toast(&kind_word, &title, &id, cover.as_deref(), liked),
-                    Err(e) => {
-                        log(format!("подписка на {id}: {e}"));
-                        // Не сохранилось — подписка остаётся прежней.
-                        {
-                            let mut st = c.st.borrow_mut();
-                            if liked { st.liked_albums.remove(&id) } else { st.liked_albums.insert(id.clone()) };
-                        }
-                        if c.st.borrow().list_key.as_deref() == Some(format!("album:{id}").as_str()) {
-                            c.ui().global::<App>().set_list_liked(!liked);
-                        }
-                        c.toast("При выполнении действия произошла ошибка");
-                    }
-                }));
-            });
-            return;
-        }
         std::thread::spawn(move || {
             let saved = net.api.like_entity(&uid, "albums", &id, !liked);
             if saved.is_ok() {
