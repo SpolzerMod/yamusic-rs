@@ -1614,8 +1614,17 @@ fn rescale(ui: &AppWindow, force: bool) {
     if !force && (w.scale_factor() - target).abs() < 0.001 {
         return;
     }
-    w.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: target });
-    w.dispatch_event(slint::platform::WindowEvent::Resized { size: phys.to_logical(target) });
+    // Windows: масштаб окна задаёт само приложение (DPI монитора). На Linux масштабом владеет
+    // композитор: синтетические события заставляют Slint менять размер настоящего окна, и на
+    // широком экране окно растёт с каждым тиком — `Resized` считается от `target`, а следующий
+    // пересчёт берёт уже новый размер (#252).
+    #[cfg(windows)]
+    {
+        w.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: target });
+        w.dispatch_event(slint::platform::WindowEvent::Resized { size: phys.to_logical(target) });
+    }
+    #[cfg(not(windows))]
+    let _ = (phys, target);
     if force {
         full_repaint(ui);
     }
