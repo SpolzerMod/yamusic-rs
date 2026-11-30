@@ -2811,6 +2811,8 @@ fn install_mpris(ui: &AppWindow, player: &Player) {
                 Event::Seek(sec) => p.send(Cmd::Seek(sec)),
                 Event::SeekBy(sec) => p.send(Cmd::Seek((s.position + sec).max(0.0))),
                 Event::Volume(v) => app.invoke_set_volume(v),
+                Event::Repeat(repeat) => p.send(Cmd::Repeat(repeat)),
+                Event::Shuffle(on) => p.send(Cmd::Shuffle(on)),
                 Event::Raise => reveal(&ui),
                 Event::Quit => quit(),
             }
