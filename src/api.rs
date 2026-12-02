@@ -400,6 +400,8 @@ pub struct Account {
 
 #[derive(Clone)]
 pub struct Api {
+    #[cfg(test)]
+    test_base: Option<String>,
     http: Client,
     token: String,
 }
@@ -1195,6 +1197,16 @@ pub struct StreamUrl {
     again: Again,
 }
 
+impl StreamUrl {
+    pub(crate) fn expects_flac(&self) -> bool {
+        let codec = match &self.again {
+            Again::Variant(key) => &key.codec,
+            Again::File { codec, .. } => codec,
+        };
+        codec.eq_ignore_ascii_case("flac") || codec.eq_ignore_ascii_case("flac-mp4")
+    }
+}
+
 enum Again {
     /// Тот же вариант download-info.
     Variant(VariantKey),
@@ -1243,7 +1255,16 @@ impl Api {
             .gzip(true)
             .build()
             .expect("http client");
-        Api { http, token: token.trim().to_string() }
+        Api {
+            http, token: token.trim().to_string(),
+            #[cfg(test)]
+            test_base: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn local_server(base: String) -> Self {
+        Self { test_base: Some(base), http: Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap(), token: String::new() }
     }
 
     pub fn token(&self) -> &str {
@@ -1277,7 +1298,10 @@ impl Api {
         let url = if path_or_url.starts_with("https://") || path_or_url.starts_with("http://") {
             path_or_url.to_string()
         } else {
-            format!("{BASE}{path_or_url}")
+            let base = BASE;
+            #[cfg(test)]
+            let base = self.test_base.as_deref().unwrap_or(base);
+            format!("{base}{path_or_url}")
         };
         let trusted = reqwest::Url::parse(&url).is_ok_and(|u| token_allowed(&u));
         let mut rb = self
