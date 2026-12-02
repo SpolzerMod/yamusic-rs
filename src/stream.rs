@@ -89,8 +89,23 @@ impl Buf {
         Ok(buf)
     }
 
+    #[cfg(test)]
+    pub(crate) fn failed_for_test() -> Arc<Self> {
+        let buf = Arc::new(Self::new().unwrap());
+        {
+            let mut state = buf.state.lock().unwrap();
+            state.done = true;
+            state.err = Some("загрузка прервалась".into());
+        }
+        buf
+    }
+
     pub fn reader(self: &Arc<Self>) -> Reader {
         Reader { buf: self.clone(), pos: 0 }
+    }
+
+    pub(crate) fn error(&self) -> Option<String> {
+        self.state.lock().unwrap().err.clone()
     }
 
     /// Загрузка закончилась, успешно или нет.
@@ -190,7 +205,9 @@ pub struct Reader {
 
 impl Read for Reader {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        let st = self.buf.wait_past(self.pos)?;
+        let st = self.buf.wait_past(self.pos).inspect_err(|e| {
+            self.buf.state.lock().unwrap().err.get_or_insert_with(|| e.to_string());
+        })?;
         let have = st.have;
         if self.pos >= have {
             return match &st.err {
