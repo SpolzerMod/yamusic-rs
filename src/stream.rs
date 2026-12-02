@@ -89,6 +89,19 @@ impl Buf {
         Ok(buf)
     }
 
+    #[cfg(test)]
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Arc<Self> {
+        let buf = Arc::new(Buf::new().unwrap());
+        write_at(&buf.file, bytes, 0).unwrap();
+        {
+            let mut state = buf.state.lock().unwrap();
+            state.have = bytes.len() as u64;
+            state.len = Some(state.have);
+            state.done = true;
+        }
+        buf
+    }
+
     pub fn reader(self: &Arc<Self>) -> Reader {
         Reader { buf: self.clone(), pos: 0 }
     }

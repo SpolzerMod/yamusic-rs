@@ -400,6 +400,8 @@ pub struct Account {
 
 #[derive(Clone)]
 pub struct Api {
+    #[cfg(test)]
+    test_base: Option<String>,
     http: Client,
     token: String,
 }
@@ -1243,7 +1245,16 @@ impl Api {
             .gzip(true)
             .build()
             .expect("http client");
-        Api { http, token: token.trim().to_string() }
+        Api {
+            http, token: token.trim().to_string(),
+            #[cfg(test)]
+            test_base: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn local_server(base: String) -> Self {
+        Self { test_base: Some(base), http: Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap(), token: String::new() }
     }
 
     pub fn token(&self) -> &str {
@@ -1277,7 +1288,10 @@ impl Api {
         let url = if path_or_url.starts_with("https://") || path_or_url.starts_with("http://") {
             path_or_url.to_string()
         } else {
-            format!("{BASE}{path_or_url}")
+            let base = BASE;
+            #[cfg(test)]
+            let base = self.test_base.as_deref().unwrap_or(base);
+            format!("{base}{path_or_url}")
         };
         let trusted = reqwest::Url::parse(&url).is_ok_and(|u| token_allowed(&u));
         let mut rb = self
@@ -2239,8 +2253,8 @@ impl Api {
     /// у оригинала (`quality=lossless` в get-file-info); у трека без FLAC — mp3, как раньше.
     /// Для докачки с середины — [`Self::stream_again`]: подпись живёт недолго, но вариант файла
     /// остаётся тот, с которого загрузка началась.
-    pub fn stream_url(&self, track_id: &str) -> Res<StreamUrl> {
-        if QUALITY.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+    pub(crate) fn stream_url(&self, track_id: &str, quality: u8) -> Res<StreamUrl> {
+        if quality == 0 {
             match self.file_info(track_id, "lossless", "flac-mp4,flac") {
                 Ok((codec, url)) if codec.starts_with("flac") => {
                     return Ok(StreamUrl { url, format: "FLAC".into(), again: Again::File { quality: "lossless", codec } });
@@ -2249,13 +2263,13 @@ impl Api {
                 Err(e) => crate::config::log(format!("flac {track_id}: {e}")),
             }
         }
-        self.mp3_url(track_id)
+        self.mp3_url(track_id, quality)
     }
 
     /// Прямая ссылка на mp3 и его формат («MP3 320»): сначала download-info (mp3 до 320),
     /// потом get-file-info.
-    pub fn mp3_url(&self, track_id: &str) -> Res<StreamUrl> {
-        match self.stream_url_legacy(track_id) {
+    pub(crate) fn mp3_url(&self, track_id: &str, quality: u8) -> Res<StreamUrl> {
+        match self.stream_url_legacy(track_id, quality) {
             Ok(u) => Ok(u),
             Err(e1) => self
                 .file_info(track_id, "nq", "mp3,aac,he-aac")
@@ -2297,10 +2311,10 @@ impl Api {
         Ok(codec.starts_with("flac").then_some(url))
     }
 
-    fn stream_url_legacy(&self, track_id: &str) -> Res<StreamUrl> {
+    fn stream_url_legacy(&self, track_id: &str, quality: u8) -> Res<StreamUrl> {
         let v = self.get(&format!("/tracks/{track_id}/download-info"), &[])?;
         let arr = v.as_array().ok_or("пустой download-info")?;
-        let pick = pick_variant(arr, QUALITY.load(std::sync::atomic::Ordering::Relaxed)).ok_or("нет вариантов загрузки")?;
+        let pick = pick_variant(arr, quality).ok_or("нет вариантов загрузки")?;
         let key = variant_key(pick);
         let codec = key.codec.to_uppercase();
         let format = match key.bitrate {

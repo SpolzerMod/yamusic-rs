@@ -148,7 +148,7 @@ enum Msg {
     ReactionFinished { uid: String, id: String, seq: u64, kind: Reaction, remove: bool, result: Res<()> },
     Batch { res: Res<Batch>, replace: bool, gen: u64 },
     Audio { gen: u64, res: Res<Audio> },
-    Prefetch { id: String, res: Res<Audio> },
+    Prefetch { request: u64, key: PrefetchKey, res: Res<Audio> },
     Resume(Res<Option<Resume>>),
 }
 
@@ -317,6 +317,22 @@ fn round3(x: f64) -> f64 {
 
 /// Трек, который качается, и декодер, уже прочитавший его начало.
 /// Скачиваемый трек, его декодер и формат («MP3 320»).
+#[derive(Clone, PartialEq, Eq)]
+struct PrefetchKey {
+    id: String,
+    quality: u8,
+}
+
+impl PrefetchKey {
+    fn current(id: &str) -> Self {
+        Self { id: id.to_owned(), quality: crate::api::QUALITY.load(std::sync::atomic::Ordering::Relaxed) }
+    }
+
+    fn matches(&self, id: &str) -> bool {
+        self.id == id && self.quality == crate::api::QUALITY.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
 type Audio = (Arc<Buf>, Decoded, String);
 
 /// Имя выхода Windows по умолчанию. На Linux звук идёт в «default», и за сменой устройства
@@ -382,14 +398,14 @@ fn account_retry_delay(attempt: u32) -> Duration {
     Duration::from_secs(STEPS.get(attempt.saturating_sub(1) as usize).copied().unwrap_or(60))
 }
 
-fn load_track(api: &Api, t: &Track) -> Res<Audio> {
-    let link = api.stream_url(&t.id)?;
+fn load_track(api: &Api, t: &Track, quality: u8) -> Res<Audio> {
+    let link = api.stream_url(&t.id, quality)?;
     if link.format != "FLAC" {
         return open_track(api, t, link);
     }
     open_track(api, t, link).or_else(|e| {
         log(format!("трек {}: FLAC не открылся ({e}), играет mp3", t.id));
-        open_track(api, t, api.mp3_url(&t.id)?)
+        open_track(api, t, api.mp3_url(&t.id, quality)?)
     })
 }
 
@@ -555,8 +571,9 @@ struct Engine {
     loudness: Loudness,
     repeat: Repeat,
     shuffle: bool,
-    prefetch: Option<(String, Audio)>,
-    prefetching: Option<String>,
+    prefetch: Option<(PrefetchKey, Audio)>,
+    prefetching: Option<PrefetchKey>,
+    prefetch_request: u64,
     errors_in_row: u32,
     was_playing: bool,
     handled_seek: u64,
@@ -643,6 +660,7 @@ impl Engine {
             shuffle: false,
             prefetch: None,
             prefetching: None,
+            prefetch_request: 0,
             errors_in_row: 0,
             was_playing: false,
             handled_seek: 0,
@@ -725,7 +743,7 @@ impl Engine {
             return false;
         }
         let next_ready = match (self.queue.front(), &self.prefetch) {
-            (Some(next), Some((id, _))) => *id == next.id,
+            (Some(next), Some((key, _))) => key.matches(&next.id),
             _ => false,
         };
         let fade = self.crossfade.as_secs_f32();
@@ -1171,7 +1189,7 @@ impl Engine {
             return;
         }
         self.sync();
-        if self.loaded && self.prefetch.is_none() && self.prefetching.is_none() {
+        if self.loaded && !self.prefetch.as_ref().is_some_and(|(key, _)| self.queue.front().is_some_and(|t| key.matches(&t.id))) {
             self.prefetch_next();
         }
         let playing = self.sh().playing;
@@ -1303,14 +1321,18 @@ impl Engine {
                     }
                 }
             }
-            Msg::Prefetch { id, res } => {
-                if self.prefetching.as_deref() == Some(id.as_str()) {
-                    self.prefetching = None;
+            Msg::Prefetch { request, key, res } => {
+                if request != self.prefetch_request || self.prefetching.as_ref() != Some(&key) { return; }
+                self.prefetching = None;
+                let id = &key.id;
+                let waiting = !self.loaded && self.current.as_ref().is_some_and(|t| t.id == *id);
+                if !key.matches(id) {
+                    if waiting { self.start_download(); }
+                    return;
                 }
-                let waiting = !self.loaded && self.current.as_ref().map(|t| t.id == id).unwrap_or(false);
                 match res {
                     Ok(b) if waiting => self.play_loaded(b),
-                    Ok(b) => self.prefetch = Some((id, b)),
+                    Ok(b) => self.prefetch = Some((key, b)),
                     Err(e) => {
                         log(format!("prefetch {id}: {e}"));
                         if waiting {
@@ -1722,8 +1744,8 @@ impl Engine {
         for t in back.into_iter().rev() {
             self.queue.push_front(t);
         }
-        if let Some((id, _)) = &self.prefetch {
-            if !self.queue.iter().any(|t| t.id == *id) {
+        if let Some((key, _)) = &self.prefetch {
+            if !self.queue.iter().any(|t| key.matches(&t.id)) {
                 self.prefetch = None;
             }
         }
@@ -1921,14 +1943,16 @@ impl Engine {
             s.duration = t.duration_ms as f32 / 1000.0;
             s.loading = true;
         }
-        if self.prefetch.as_ref().map(|(id, _)| *id == t.id).unwrap_or(false) {
+        if self.prefetch.as_ref().is_some_and(|(key, _)| key.matches(&t.id)) {
             let (_, b) = self.prefetch.take().unwrap();
             self.play_loaded(b);
             return;
         }
-        if self.prefetching.as_deref() == Some(t.id.as_str()) {
+        if self.prefetching.as_ref().is_some_and(|key| key.matches(&t.id)) {
             return;
         }
+        self.prefetching = None;
+        self.prefetch = None;
         self.start_download();
     }
 
@@ -1936,8 +1960,9 @@ impl Engine {
         let (Some(api), Some(t)) = (self.api.clone(), self.current.clone()) else { return };
         let gen = self.gen;
         let tx = self.tx.clone();
+        let quality = crate::api::QUALITY.load(std::sync::atomic::Ordering::Relaxed);
         thread::spawn(move || {
-            let res = load_track(&api, &t);
+            let res = load_track(&api, &t, quality);
             let _ = tx.send(Msg::Audio { gen, res });
         });
     }
@@ -1952,16 +1977,19 @@ impl Engine {
             return;
         }
         let Some(next) = self.queue.front().cloned() else { return };
-        let have = self.prefetch.as_ref().map(|(id, _)| *id == next.id).unwrap_or(false);
-        if have || self.prefetching.is_some() {
+        let have = self.prefetch.as_ref().is_some_and(|(key, _)| key.matches(&next.id));
+        if have || self.prefetching.as_ref().is_some_and(|key| key.matches(&next.id)) {
             return;
         }
         let Some(api) = self.api.clone() else { return };
-        self.prefetching = Some(next.id.clone());
+        let key = PrefetchKey::current(&next.id);
+        self.prefetch_request = self.prefetch_request.wrapping_add(1);
+        let request = self.prefetch_request;
+        self.prefetching = Some(key.clone());
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let res = load_track(&api, &next);
-            let _ = tx.send(Msg::Prefetch { id: next.id, res });
+            let res = load_track(&api, &next, key.quality);
+            let _ = tx.send(Msg::Prefetch { request, key, res });
         });
     }
 
@@ -2151,6 +2179,66 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
+    fn superseded_prefetch_starts_a_new_worker() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut engine = Engine::new(tx, Default::default(), Default::default(), Arc::new(|| {}), Default::default());
+        engine.api = Some(Api::local_server(format!("http://{}", server.local_addr().unwrap())));
+        let track = crate::api::parse_track(&serde_json::json!({"id": 7, "title": "track"})).unwrap();
+        let key = PrefetchKey::current(&track.id);
+        engine.prefetching = Some(PrefetchKey { id: key.id.clone(), quality: key.quality.wrapping_add(1) });
+        engine.queue.push_back(track);
+        engine.sh().duration = 10.0;
+        engine.prefetch_next();
+        assert!(engine.prefetching.as_ref() == Some(&key));
+        let worker = thread::spawn(move || {
+            let (mut client, _) = server.accept().unwrap();
+            let mut reader = BufReader::new(&client);
+            let mut path = String::new();
+            reader.read_line(&mut path).unwrap();
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap() == 0 || header == "\r\n" { break; }
+            }
+            write!(client, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").unwrap();
+            path
+        });
+        let msg = rx.recv_timeout(Duration::from_secs(10)).expect("нет результата новой предзагрузки");
+        assert!(matches!(msg, Msg::Prefetch { key: ref got, .. } if *got == key));
+        let path = worker.join().unwrap();
+        if key.quality == 0 { assert!(path.contains("quality=lossless")); }
+        else { assert!(path.contains("/tracks/7/download-info")); }
+    }
+
+    #[test]
+    fn changing_quality_discards_ready_and_inflight_prefetch() {
+        let mut engine = Engine::new(mpsc::channel().0, Default::default(), Default::default(), Arc::new(|| {}), Default::default());
+        let track = crate::api::parse_track(&serde_json::json!({"id": 7, "title": "track"})).unwrap();
+        let buf = Buf::from_bytes(include_bytes!("../tests/fixtures/silence.mp3"));
+        let audio = || (buf.clone(), Decoded::open(buf.reader()).unwrap(), "MP3".into());
+        let mut key = PrefetchKey::current(&track.id);
+        key.quality = key.quality.wrapping_add(1);
+        engine.queue.push_back(track.clone());
+        engine.current = Some(track);
+        engine.prefetch = Some((key.clone(), audio()));
+        engine.loaded = true;
+        engine.paused = false;
+        engine.crossfade = Duration::from_secs(1);
+        engine.sh().duration = 10.0;
+        engine.held_pos = Some(9.5);
+        assert!(!engine.crossfade_due(), "кроссфейд принял трек в прежнем качестве");
+        engine.start_current();
+        assert!(engine.prefetch.is_none() && engine.current_buf.is_none() && engine.sh().error.is_none(), "устаревший трек передан в плеер");
+        engine.prefetching = Some(key.clone());
+        engine.handle(Msg::Prefetch { request: engine.prefetch_request.wrapping_sub(1), key: key.clone(), res: Ok(audio()) });
+        assert!(engine.prefetching.is_some() && engine.prefetch.is_none());
+        engine.handle(Msg::Prefetch { request: engine.prefetch_request, key, res: Ok(audio()) });
+        assert!(engine.prefetching.is_none() && engine.prefetch.is_none() && engine.current_buf.is_none());
+    }
+
+    #[test]
     fn login_retries_after_network_error() {
         let mut e = Engine::new(mpsc::channel().0, Default::default(), Default::default(), Arc::new(|| {}), Default::default());
         e.api = Some(Api::new(""));
@@ -2296,7 +2384,7 @@ mod tests {
     #[ignore]
     fn stream_and_decode() {
         let api = Api::new("");
-        let link = api.stream_url("57703").expect("stream url");
+        let link = api.stream_url("57703", 0).expect("stream url");
         let bytes = api.fetch_bytes(&link.url).expect("download");
         assert!(bytes.len() > 50_000);
         let dec = Decoded::open(Cursor::new(bytes)).expect("decode");
