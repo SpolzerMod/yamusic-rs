@@ -2384,7 +2384,7 @@ impl Api {
     /// Аудио с байта `from`. Соединение живёт не дольше `STREAM_TIMEOUT`: зависшее
     /// загрузчик переоткроет с того места, где оборвалось.
     pub fn open_from(&self, url: &str, from: u64) -> Res<reqwest::blocking::Response> {
-        let mut req = self.http.get(url).timeout(STREAM_TIMEOUT);
+        let mut req = self.http.get(url).header(reqwest::header::ACCEPT_ENCODING, "identity").timeout(STREAM_TIMEOUT);
         if from > 0 {
             req = req.header(reqwest::header::RANGE, format!("bytes={from}-"));
         }
