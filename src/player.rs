@@ -383,6 +383,14 @@ fn account_retry_delay(attempt: u32) -> Duration {
 }
 
 fn load_track(api: &Api, t: &Track) -> Res<Audio> {
+    // Есть готовая версия без цензуры — играем её. Если файл не открылся, не оставляем
+    // трек молчать: играет оригинал из Яндекс Музыки.
+    if let Some(url) = crate::fckcensor::replacement(&t.id) {
+        match open_track(api, t, StreamUrl::direct(url, "MP3")) {
+            Ok(audio) => return Ok(audio),
+            Err(e) => log(format!("FckCensor {}: {e}; играет оригинал", t.id)),
+        }
+    }
     let link = api.stream_url(&t.id)?;
     if link.format != "FLAC" {
         return open_track(api, t, link);

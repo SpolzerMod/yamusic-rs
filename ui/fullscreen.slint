@@ -1,7 +1,7 @@
 // Полноэкранный плеер: обложка, очередь и синхронный текст песни.
 
 import { Theme } from "theme.slint";
-import { Icons, Icon, Cover, ArtistLinks, ExplicitMark } from "widgets.slint";
+import { Icons, Icon, Cover, ArtistLinks, ExplicitMark, ReplacedMark } from "widgets.slint";
 import { T, App, TrackItem } from "state.slint";
 
 component RoundButton inherits Rectangle {
@@ -72,6 +72,7 @@ component QueueRow inherits Rectangle {
             color: #ffffff80;
         }
         if item.explicit: ExplicitMark { y: -1px; ink: #ffffff80; }
+        if item.replaced && App.fckcensor-on: ReplacedMark { y: -1px; }
         Rectangle { horizontal-stretch: 1; }
     }
     Text {
@@ -213,6 +214,7 @@ component Poster inherits Rectangle {
             title-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { App.open-current-album(); } }
         }
         if App.track-explicit: ExplicitMark { y: 0; size: 24px; ink: #ffffff80; }
+        if App.track-replaced: ReplacedMark { y: 0; size: 24px; }
     }
     ArtistLinks {
         y: 448px;

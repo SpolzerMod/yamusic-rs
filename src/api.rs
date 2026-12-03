@@ -1195,11 +1195,20 @@ pub struct StreamUrl {
     again: Again,
 }
 
+impl StreamUrl {
+    /// Прямая ссылка на файл замены (FckCensor): подпись не нужна, при докачке — тот же адрес.
+    pub fn direct(url: String, format: impl Into<String>) -> Self {
+        StreamUrl { url, format: format.into(), again: Again::Direct }
+    }
+}
+
 enum Again {
     /// Тот же вариант download-info.
     Variant(VariantKey),
     /// get-file-info с тем же качеством и одним кодеком.
     File { quality: &'static str, codec: String },
+    /// Постоянная ссылка на файл замены.
+    Direct,
 }
 
 fn short(s: &str) -> String {
@@ -2288,6 +2297,7 @@ impl Api {
                 }
                 Ok(url)
             }
+            Again::Direct => Ok(link.url.clone()),
         }
     }
 

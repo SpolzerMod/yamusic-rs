@@ -13,6 +13,7 @@ mod decode;
 mod discord;
 mod eq;
 mod fade;
+mod fckcensor;
 mod flac;
 mod gui;
 mod history;

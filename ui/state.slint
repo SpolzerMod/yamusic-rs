@@ -25,6 +25,8 @@ export struct TrackItem {
     duration: string,
     cover: image,
     explicit: bool,
+    // У трека есть версия без цензуры в FckCensorData.
+    replaced: bool,
     best: bool,
     available: bool,
     artist-names: [string],
@@ -420,6 +422,8 @@ export global App {
     // Текущий трек: подробности для плеера.
     in property <string> track-version;
     in property <bool> track-explicit;
+    // Сейчас играет файл без цензуры, а не оригинал с Яндекса.
+    in property <bool> track-replaced;
     in property <bool> has-lyrics;
     in property <bool> can-prev;
 
@@ -638,6 +642,8 @@ export global App {
     // Статус «Слушает» в профиле Discord и что с ним сейчас.
     in property <bool> discord-on;
     in property <string> discord-status;
+    // Готовые версии треков без цензуры из FckCensorData.
+    in property <bool> fckcensor-on;
     // Запуск вместе с Windows (сразу в трее).
     in property <bool> autostart;
     // На Linux нет трея и словарей официального клиента.

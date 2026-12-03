@@ -456,6 +456,8 @@ impl Ctx {
             app.set_artists_longest(longest.into());
             app.set_track_version(t.version.clone().into());
             app.set_track_explicit(t.explicit);
+            // Сейчас играет файл без цензуры из FckCensorData.
+            app.set_track_replaced(crate::fckcensor::replacement(&t.id).is_some());
             app.set_has_lyrics(t.lyrics);
             if let Some(c) = t.color {
                 app.set_tint(player_tint(c));
@@ -1079,6 +1081,8 @@ impl Ctx {
             duration: mm_ss(t.duration_ms).into(),
             cover: Image::default(),
             explicit: t.explicit,
+            // Есть ли у трека версия без цензуры в FckCensorData.
+            replaced: crate::fckcensor::has_replacement(&t.id),
             best: t.best,
             available: true,
             artist_names: ModelRc::from(Rc::new(VecModel::from(
@@ -2131,6 +2135,8 @@ pub fn run(start_hidden: bool) -> Result<(), slint::PlatformError> {
     }
     crate::api::set_lang(&cfg.lang);
     crate::i18n::set_lang(&cfg.lang);
+    // Замены FckCensor нужны до первого трека: копию списка читаем сразу, свежую — в фоне.
+    crate::fckcensor::start(cfg.fckcensor_enabled);
     let dark = match cfg.theme.as_str() {
         "dark" => true,
         "light" => false,
@@ -2185,6 +2191,7 @@ pub fn run(start_hidden: bool) -> Result<(), slint::PlatformError> {
         crate::discord::DiscordCfg { enabled: cfg.discord_enabled, app_id: cfg.discord_app_id.clone() },
     );
     app.set_discord_on(cfg.discord_enabled);
+    app.set_fckcensor_on(cfg.fckcensor_enabled);
     app.set_autostart(sys::autostart_enabled());
     app.set_check_updates(cfg.check_updates);
     app.set_update_install_supported(cfg!(windows));
@@ -3763,6 +3770,14 @@ impl Ctx {
                 self.discord.cfg.lock().unwrap().enabled = on;
                 let mut st = self.st.borrow_mut();
                 st.cfg.discord_enabled = on;
+                st.cfg.save();
+            }
+            "fckcensor" => {
+                let on = !app.get_fckcensor_on();
+                app.set_fckcensor_on(on);
+                crate::fckcensor::set_enabled(on);
+                let mut st = self.st.borrow_mut();
+                st.cfg.fckcensor_enabled = on;
                 st.cfg.save();
             }
             "autostart" => {

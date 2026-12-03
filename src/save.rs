@@ -65,6 +65,10 @@ pub fn save_track(api: &Api, dir: &std::path::Path, t: &Track, flac: bool, stop:
             std::thread::sleep(Duration::from_secs(2 * attempt));
         }
         let url = || {
+            // Готовая версия без цензуры важнее выбранного качества: другого файла нет.
+            if let Some(u) = crate::fckcensor::replacement(&t.id) {
+                return Ok(u);
+            }
             if flac {
                 match api.flac_url(&t.id) {
                     Ok(Some(u)) => return Ok(u),

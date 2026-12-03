@@ -518,6 +518,13 @@ export component SettingsPage inherits Rectangle {
                 }
             }
             SettingItem {
+                title: "Замена треков FckCensor";
+                desc: "Играть версии без цензуры из FckCensorData, если они там есть";
+                toggle: true;
+                on: App.fckcensor-on;
+                clicked => { App.setting("fckcensor"); }
+            }
+            SettingItem {
                 title: App.linux ? T.t("Запускать вместе с системой") : T.t("Запускать вместе с Windows");
                 desc: App.linux ? T.t("Приложение откроется при входе в систему") : T.t("Приложение откроется в трее, без окна");
                 toggle: true;

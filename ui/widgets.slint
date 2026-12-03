@@ -561,6 +561,7 @@ export component ExplicitMark inherits Rectangle {
         mouse-cursor: MouseCursor.pointer;
         changed has-hover => {
             if self.has-hover {
+                App.hint-text = "Возрастное ограничение 18+";
                 App.hint-x = root.absolute-position.x + root.width / 2;
                 App.hint-y = root.absolute-position.y;
                 App.hint-open = true;
@@ -569,6 +570,45 @@ export component ExplicitMark inherits Rectangle {
             }
         }
         clicked => {
+            App.hint-text = "Возрастное ограничение 18+";
+            App.hint-x = root.absolute-position.x + root.width / 2;
+            App.hint-y = root.absolute-position.y;
+            App.hint-open = true;
+        }
+    }
+}
+
+// Зелёная галочка у трека, для которого играет версия без цензуры из FckCensorData.
+export component ReplacedMark inherits Rectangle {
+    in property <brush> ink: Theme.message-color-successful-text-enabled;
+    in property <length> size: 18px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: root.ink.transparentize(0.82);
+    Image {
+        x: 3px;
+        y: 3px;
+        width: root.size - 6px;
+        height: root.size - 6px;
+        source: Icons.check;
+        colorize: root.ink;
+        image-fit: contain;
+    }
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        changed has-hover => {
+            if self.has-hover {
+                App.hint-text = "Версия без цензуры";
+                App.hint-x = root.absolute-position.x + root.width / 2;
+                App.hint-y = root.absolute-position.y;
+                App.hint-open = true;
+            } else {
+                App.hint-open = false;
+            }
+        }
+        clicked => {
+            App.hint-text = "Версия без цензуры";
             App.hint-x = root.absolute-position.x + root.width / 2;
             App.hint-y = root.absolute-position.y;
             App.hint-open = true;
