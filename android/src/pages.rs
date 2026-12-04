@@ -176,9 +176,13 @@ impl PageData {
 
     /// Играет трек с этой страницы, у исполнителя — его волна.
     fn is_playing(&self, now: &Shared) -> bool {
+        if now.track.is_none() { return false; }
         match &self.entity {
             Entity::Artist(id) => matches!(&now.source, Source::Seed { station, .. } if station.strip_prefix("artist:") == Some(id)),
-            _ => now.track.as_ref().is_some_and(|now| self.tracks().iter().any(|t| t.id == now.id)),
+            Entity::Playlist(owner, playlist) => matches!(&now.source, Source::List { kind: ListKind::Playlist, id, .. }
+                if id.split_once(':') == Some((owner.as_str(), playlist.as_str()))),
+            Entity::Album(album) => matches!(&now.source, Source::List { kind: ListKind::Album, id, .. } if id == album),
+            Entity::None => now.track.as_ref().is_some_and(|now| self.tracks().iter().any(|t| t.id == now.id)),
         }
     }
 
@@ -1606,4 +1610,21 @@ fn artist(api: &Api, id: &str) -> Result<PageData, String> {
     }
     blocks.push(Block::cards(ARTISTS, "Похожие исполнители", a.similar.iter().map(lcard_from).collect()).more(Key::Similar(id.into())));
     Ok(PageData { overlay: true, has_search: true, entity: Entity::Artist(id.into()), ..PageData::new(&a.name, blocks) })
+}
+
+#[cfg(test)]
+#[test]
+fn playlist_header_toggles_only_its_own_queue() {
+    let track = api::parse_track(&serde_json::json!({"id": 7, "title": "track"})).unwrap();
+    let mut page = PageData::new("Плейлист", vec![Block::tracks("", vec![track.clone()])]);
+    page.entity = Entity::Playlist("10".into(), "2".into());
+    let mut now = Shared { track: Some(track), ..Default::default() };
+    for (kind, id, expected) in [
+        (ListKind::Playlist, "10:2", true),
+        (ListKind::Playlist, "11:2", false),
+        (ListKind::Album, "10:2", false),
+    ] {
+        now.source = Source::List { kind, id: id.into(), title: page.title.clone() };
+        assert_eq!(page.is_playing(&now), expected);
+    }
 }
