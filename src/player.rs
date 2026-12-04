@@ -724,6 +724,9 @@ impl Engine {
         if self.crossfade.is_zero() || !self.loaded || self.paused || self.fading.is_some() || self.repeat == Repeat::One {
             return false;
         }
+        if self.current_buf.as_ref().is_some_and(|buf| !buf.done() || buf.error().is_some()) {
+            return false;
+        }
         let next_ready = match (self.queue.front(), &self.prefetch) {
             (Some(next), Some((id, _))) => *id == next.id,
             _ => false,
@@ -1153,19 +1156,7 @@ impl Engine {
             return;
         }
         if self.loaded && !self.paused && self.sink().map(|s| s.empty()).unwrap_or(false) {
-            if self.repeat == Repeat::One && self.current_buf.is_some() {
-                if let Some(l) = &mut self.listen {
-                    l.repeated = true;
-                }
-                self.end_current(None, true, "finish");
-                if self.replay() {
-                    if let Some(t) = self.current.clone() {
-                        self.begin_listen(&t, false);
-                    }
-                    return;
-                }
-            }
-            self.advance(End::Finished);
+            self.finish_track();
             self.sync();
             (self.notify)();
             return;
@@ -1179,6 +1170,28 @@ impl Engine {
             self.was_playing = playing;
             (self.notify)();
         }
+    }
+
+    fn finish_track(&mut self) {
+        if let Some(error) = self.current_buf.as_ref().and_then(|buf| buf.error()) {
+            self.stop_audio();
+            self.on_load_error(error);
+            return;
+        }
+        self.errors_in_row = 0;
+        if self.repeat == Repeat::One && self.current_buf.is_some() {
+            if let Some(l) = &mut self.listen {
+                l.repeated = true;
+            }
+            self.end_current(None, true, "finish");
+            if self.replay() {
+                if let Some(t) = self.current.clone() {
+                    self.begin_listen(&t, false);
+                }
+                return;
+            }
+        }
+        self.advance(End::Finished);
     }
 
     fn replay(&mut self) -> bool {
@@ -1692,6 +1705,7 @@ impl Engine {
     /// Смена трека. Фидбек «дослушал» и «пропуск» ждёт следующего запроса треков и уходит
     /// вместе с ним, как у оригинала.
     fn advance(&mut self, end: End) {
+        if self.loaded { self.errors_in_row = 0; }
         let (kind, reason) = match end {
             End::Finished => ("trackFinished", "finish"),
             End::Skip => ("skip", "skip"),
@@ -1990,7 +2004,6 @@ impl Engine {
         self.sh().format = format;
         self.loaded = true;
         self.held_pos = None;
-        self.errors_in_row = 0;
         self.sh().loading = false;
         if let Some(l) = self.listen.as_mut().filter(|_| !paused) {
             l.go();
@@ -2149,6 +2162,21 @@ impl Engine {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn failed_download_does_not_finish_or_repeat_the_track() {
+        for repeat in [Repeat::Off, Repeat::One] {
+            let mut engine = Engine::new(mpsc::channel().0, Default::default(), Default::default(), Arc::new(|| {}), Default::default());
+            engine.repeat = repeat;
+            engine.current = crate::api::parse_track(&serde_json::json!({"id": 7, "title": "track"}));
+            engine.current_buf = Some(Buf::failed_for_test());
+            engine.loaded = true;
+            engine.finish_track();
+            assert_eq!(engine.errors_in_row, 1);
+            assert!(engine.history.is_empty());
+            assert!(engine.sh().error.as_ref().unwrap().0.contains("загрузка прервалась"));
+        }
+    }
 
     #[test]
     fn login_retries_after_network_error() {

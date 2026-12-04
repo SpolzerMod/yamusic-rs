@@ -1234,6 +1234,27 @@ fn parse_liked_waves(v: &Value) -> Option<std::collections::HashSet<String>> {
     )
 }
 
+fn collect_artist_tracks(mut fetch: impl FnMut(usize) -> Res<Value>) -> Res<Vec<Track>> {
+    let mut tracks = Vec::new();
+    let mut received = 0;
+    let mut previous = None;
+    for page in 0.. {
+        let data = fetch(page)?;
+        let Some(items) = data.get("tracks").and_then(Value::as_array) else { break };
+        if items.is_empty() || previous.as_ref() == Some(items) {
+            break;
+        }
+        received += items.len();
+        tracks.extend(items.iter().filter_map(parse_track));
+        let total = data.pointer("/pager/total").and_then(Value::as_u64);
+        if total.map_or(items.len() < 100, |total| received as u64 >= total) {
+            break;
+        }
+        previous = Some(items.clone());
+    }
+    Ok(tracks)
+}
+
 impl Api {
     pub fn new(token: &str) -> Self {
         let http = Client::builder()
@@ -2038,19 +2059,7 @@ impl Api {
     }
 
     pub fn artist_tracks(&self, id: &str) -> Res<Vec<Track>> {
-        let mut out = Vec::new();
-        for page in 0..10 {
-            let p = page.to_string();
-            let v = self.get(&format!("/artists/{id}/tracks"), &[("page", &p), ("page-size", "100")])?;
-            let got: Vec<Track> = v.get("tracks").and_then(|t| t.as_array()).map(|a| a.iter().filter_map(parse_track).collect()).unwrap_or_default();
-            let total = v.pointer("/pager/total").and_then(|t| t.as_u64()).unwrap_or(0) as usize;
-            let empty = got.is_empty();
-            out.extend(got);
-            if empty || out.len() >= total {
-                break;
-            }
-        }
-        Ok(out)
+        collect_artist_tracks(|page| self.get_raw(&format!("/artists/{id}/tracks?page={page}&page-size=100")))
     }
 
     pub fn album(&self, id: &str) -> Res<(Album, Vec<Track>)> {
@@ -2384,7 +2393,7 @@ impl Api {
     /// Аудио с байта `from`. Соединение живёт не дольше `STREAM_TIMEOUT`: зависшее
     /// загрузчик переоткроет с того места, где оборвалось.
     pub fn open_from(&self, url: &str, from: u64) -> Res<reqwest::blocking::Response> {
-        let mut req = self.http.get(url).timeout(STREAM_TIMEOUT);
+        let mut req = self.http.get(url).header(reqwest::header::ACCEPT_ENCODING, "identity").timeout(STREAM_TIMEOUT);
         if from > 0 {
             req = req.header(reqwest::header::RANGE, format!("bytes={from}-"));
         }
@@ -2410,6 +2419,19 @@ impl Api {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn artist_catalog_keeps_server_order_beyond_ten_pages() {
+        let tracks = collect_artist_tracks(|page| {
+            let first = page * 100;
+            let tracks: Vec<_> = (first..(first + 100).min(1002))
+                .map(|i| serde_json::json!({"id": 2000 - i, "title": "Track"}))
+                .collect();
+            Ok(serde_json::json!({"tracks": tracks, "pager": {"total": 1002}}))
+        }).unwrap();
+        assert_eq!(tracks.len(), 1002);
+        assert!(tracks.iter().enumerate().all(|(i, t)| t.id == (2000 - i).to_string()));
+    }
 
     #[test]
     fn liked_waves_are_keyed_by_sorted_unique_seeds() {

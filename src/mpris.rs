@@ -4,9 +4,9 @@
 
 use crate::api::Track;
 use crate::config::log;
-use crate::player::{Player, Shared};
+use crate::player::{Player, Repeat, Shared};
 use async_io::Timer;
-use mpris_server::{Metadata, PlaybackStatus, Player as Server, Time, TrackId};
+use mpris_server::{LoopStatus, Metadata, PlaybackStatus, Player as Server, Time, TrackId};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, TryRecvError};
@@ -22,6 +22,10 @@ pub enum Event {
     Seek(f32),
     SeekBy(f32),
     Volume(f32),
+    /// Повтор: выключен, весь список, один трек.
+    Repeat(Repeat),
+    /// Перемешивание очереди.
+    Shuffle(bool),
     Raise,
     Quit,
 }
@@ -70,6 +74,10 @@ async fn run(player: Player, on_event: impl Fn(Event) + 'static) -> mpris_server
     server.connect_set_position(move |_, _, pos| f(Event::Seek(secs(pos))));
     let f = on_event.clone();
     server.connect_set_volume(move |_, v| f(Event::Volume(v.clamp(0.0, 1.0) as f32)));
+    let f = on_event.clone();
+    server.connect_set_loop_status(move |_, status| f(Event::Repeat(repeat_of(status))));
+    let f = on_event.clone();
+    server.connect_set_shuffle(move |_, on| f(Event::Shuffle(on)));
 
     futures_lite::future::or(server.run(), follow(&server, &player)).await;
     Ok(())
@@ -127,6 +135,9 @@ async fn follow(server: &Server, player: &Player) {
         }
         let _ = server.set_playback_status(status(&s)).await;
         let _ = server.set_volume(f64::from(s.volume)).await;
+        // Свойства меняются только когда поменялось значение — сервер сам сравнивает.
+        let _ = server.set_loop_status(loop_status(s.repeat)).await;
+        let _ = server.set_shuffle(s.shuffle).await;
         server.set_position(time(s.position));
         let expected = last.map(|(at, pos)| if s.playing { pos + at.elapsed().as_secs_f32() } else { pos });
         if expected.is_some_and(|e| (e - s.position).abs() > 2.0) {
@@ -165,6 +176,24 @@ fn metadata(t: &Track, duration: f32, art: Option<&Path>) -> Metadata {
 fn track_id(id: &str) -> TrackId {
     let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
     TrackId::try_from(format!("/io/github/spolzermod/yamusic_rs/track/t{safe}")).unwrap_or(TrackId::NO_TRACK)
+}
+
+/// Повтор плеера → свойство MPRIS.
+fn loop_status(repeat: Repeat) -> LoopStatus {
+    match repeat {
+        Repeat::Off => LoopStatus::None,
+        Repeat::All => LoopStatus::Playlist,
+        Repeat::One => LoopStatus::Track,
+    }
+}
+
+/// Свойство MPRIS → повтор плеера.
+fn repeat_of(status: LoopStatus) -> Repeat {
+    match status {
+        LoopStatus::None => Repeat::Off,
+        LoopStatus::Playlist => Repeat::All,
+        LoopStatus::Track => Repeat::One,
+    }
 }
 
 /// Обложка для контроллеров: GNOME показывает `mpris:artUrl` только из `file://`,
@@ -212,6 +241,18 @@ fn secs(t: Time) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn loop_status_round_trip() {
+        use crate::player::Repeat;
+        use mpris_server::LoopStatus;
+        for r in [Repeat::Off, Repeat::All, Repeat::One] {
+            assert_eq!(super::repeat_of(super::loop_status(r)), r);
+        }
+        for st in [LoopStatus::None, LoopStatus::Playlist, LoopStatus::Track] {
+            assert_eq!(super::loop_status(super::repeat_of(st)), st);
+        }
+    }
+
     #[test]
     fn art_uri_is_file_scheme() {
         let uri = super::art_uri(std::path::Path::new("/tmp/cover art.png")).expect("uri");
