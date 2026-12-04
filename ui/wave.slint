@@ -485,6 +485,7 @@ component WaveTune inherits Rectangle {
         }
     }
     if flick.content-height > flick.height: ScrollBar {
+        remember: false;
         y: flick.y;
         height: flick.height;
         content-y <=> flick.content-y;

@@ -400,7 +400,7 @@ fn account_retry_delay(attempt: u32) -> Duration {
 
 fn load_track(api: &Api, t: &Track, quality: u8) -> Res<Audio> {
     let link = api.stream_url(&t.id, quality)?;
-    if link.format != "FLAC" {
+    if !link.expects_flac() {
         return open_track(api, t, link);
     }
     open_track(api, t, link).or_else(|e| {
@@ -410,12 +410,13 @@ fn load_track(api: &Api, t: &Track, quality: u8) -> Res<Audio> {
 }
 
 fn open_track(api: &Api, t: &Track, link: StreamUrl) -> Res<Audio> {
+    let expect_flac = link.expects_flac();
     let (first, format) = (api.open_from(&link.url, 0)?, link.format.clone());
     let (again, id) = (api.clone(), t.id.clone());
     // Ссылка подписана и живёт недолго. Заново подписывается тот же вариант: повторный выбор
     // взял бы качество, которое успели сменить, и другой файл.
     let buf = Buf::download(first, move |from| again.open_from(&again.stream_again(&id, &link)?, from))?;
-    let dec = Decoded::open(buf.reader()).map_err(|e| format!("не удалось декодировать: {e}"))?;
+    let dec = Decoded::open_stream(buf.reader(), expect_flac).map_err(|e| format!("не удалось декодировать: {e}"))?;
     Ok((buf, dec, format))
 }
 
@@ -740,6 +741,9 @@ impl Engine {
     /// Пора ли начать кроссфейд: до конца трека осталось его время и следующий трек уже скачан.
     fn crossfade_due(&self) -> bool {
         if self.crossfade.is_zero() || !self.loaded || self.paused || self.fading.is_some() || self.repeat == Repeat::One {
+            return false;
+        }
+        if self.current_buf.as_ref().is_some_and(|buf| !buf.done() || buf.error().is_some()) {
             return false;
         }
         let next_ready = match (self.queue.front(), &self.prefetch) {
@@ -1171,19 +1175,7 @@ impl Engine {
             return;
         }
         if self.loaded && !self.paused && self.sink().map(|s| s.empty()).unwrap_or(false) {
-            if self.repeat == Repeat::One && self.current_buf.is_some() {
-                if let Some(l) = &mut self.listen {
-                    l.repeated = true;
-                }
-                self.end_current(None, true, "finish");
-                if self.replay() {
-                    if let Some(t) = self.current.clone() {
-                        self.begin_listen(&t, false);
-                    }
-                    return;
-                }
-            }
-            self.advance(End::Finished);
+            self.finish_track();
             self.sync();
             (self.notify)();
             return;
@@ -1197,6 +1189,28 @@ impl Engine {
             self.was_playing = playing;
             (self.notify)();
         }
+    }
+
+    fn finish_track(&mut self) {
+        if let Some(error) = self.current_buf.as_ref().and_then(|buf| buf.error()) {
+            self.stop_audio();
+            self.on_load_error(error);
+            return;
+        }
+        self.errors_in_row = 0;
+        if self.repeat == Repeat::One && self.current_buf.is_some() {
+            if let Some(l) = &mut self.listen {
+                l.repeated = true;
+            }
+            self.end_current(None, true, "finish");
+            if self.replay() {
+                if let Some(t) = self.current.clone() {
+                    self.begin_listen(&t, false);
+                }
+                return;
+            }
+        }
+        self.advance(End::Finished);
     }
 
     fn replay(&mut self) -> bool {
@@ -1714,6 +1728,7 @@ impl Engine {
     /// Смена трека. Фидбек «дослушал» и «пропуск» ждёт следующего запроса треков и уходит
     /// вместе с ним, как у оригинала.
     fn advance(&mut self, end: End) {
+        if self.loaded { self.errors_in_row = 0; }
         let (kind, reason) = match end {
             End::Finished => ("trackFinished", "finish"),
             End::Skip => ("skip", "skip"),
@@ -2018,7 +2033,6 @@ impl Engine {
         self.sh().format = format;
         self.loaded = true;
         self.held_pos = None;
-        self.errors_in_row = 0;
         self.sh().loading = false;
         if let Some(l) = self.listen.as_mut().filter(|_| !paused) {
             l.go();
@@ -2177,6 +2191,69 @@ impl Engine {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn failed_download_does_not_finish_or_repeat_the_track() {
+        for repeat in [Repeat::Off, Repeat::One] {
+            let mut engine = Engine::new(mpsc::channel().0, Default::default(), Default::default(), Arc::new(|| {}), Default::default());
+            engine.repeat = repeat;
+            engine.current = crate::api::parse_track(&serde_json::json!({"id": 7, "title": "track"}));
+            engine.current_buf = Some(Buf::failed_for_test());
+            engine.loaded = true;
+            engine.finish_track();
+            assert_eq!(engine.errors_in_row, 1);
+            assert!(engine.history.is_empty());
+            assert!(engine.sh().error.as_ref().unwrap().0.contains("загрузка прервалась"));
+        }
+    }
+
+    #[test]
+    fn excellent_quality_opens_flac_and_falls_back_to_playable_mp3() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        for (codec, valid_audio, expected) in [("flac-mp4", true, "FLAC"), ("mp3", true, "MP3"), ("flac-mp4", false, "MP3")] {
+            let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let base = format!("http://{}", server.local_addr().unwrap());
+            let api = Api::local_server(base.clone());
+            let worker = thread::spawn(move || {
+                let mut requests = Vec::new();
+                loop {
+                    let (mut client, _) = server.accept().unwrap();
+                    let mut reader = BufReader::new(&client);
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    let path = line.split_whitespace().nth(1).unwrap().to_owned();
+                    loop {
+                        line.clear();
+                        if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" { break; }
+                    }
+                    let body = if path.starts_with("/get-file-info?") {
+                        let (format, file) = if path.contains("quality=lossless") { (codec, "first") } else { ("mp3", "lossy") };
+                        serde_json::json!({"result": {"downloadInfo": {"codec": format, "url": format!("{base}/{file}")}}}).to_string().into_bytes()
+                    } else if path.starts_with("/tracks/7/download-info") {
+                        br#"{"result":[]}"#.to_vec()
+                    } else if path == "/first" && valid_audio {
+                        include_bytes!("../tests/fixtures/flac24.m4a").to_vec()
+                    } else {
+                        assert!(matches!(path.as_str(), "/first" | "/lossy"));
+                        include_bytes!("../tests/fixtures/silence.mp3").to_vec()
+                    };
+                    write!(client, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                    client.write_all(&body).unwrap();
+                    let done = path == "/lossy" || (path == "/first" && expected == "FLAC");
+                    requests.push(path);
+                    if done { return requests; }
+                }
+            });
+            let track = crate::api::parse_track(&serde_json::json!({"id": 7, "title": "track"})).unwrap();
+            let (_, mut decoder, label) = load_track(&api, &track, 0).unwrap();
+            assert_eq!(label, expected);
+            assert!(decoder.next().is_some());
+            let requests = worker.join().unwrap();
+            assert!(requests[0].contains("quality=lossless"));
+            assert_eq!(requests.iter().any(|p| p.contains("download-info")), expected == "MP3");
+        }
+    }
 
     #[test]
     fn superseded_prefetch_starts_a_new_worker() {

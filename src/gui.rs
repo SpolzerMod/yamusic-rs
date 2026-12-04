@@ -8,6 +8,7 @@ mod history_ui;
 mod keys;
 mod landing_ui;
 mod playlist_cards;
+mod scroll_memory;
 mod track_about;
 mod track_card;
 mod wheel;
@@ -90,8 +91,8 @@ struct State {
     list_key: Option<String>,
     list_shown: Option<Arc<Data>>,
     view: Vec<usize>,
-    history: Vec<(Page, Option<String>)>,
-    forward: Vec<(Page, Option<String>)>,
+    history: Vec<scroll_memory::Visit>,
+    forward: Vec<scroll_memory::Visit>,
     track_id: Option<String>,
     /// Фото исполнителя для «Моей волны» как пришло; `cutout_gen` растёт с каждой сменой фото.
     cutout_raw: Option<SharedPixelBuffer<Rgba8Pixel>>,
@@ -606,6 +607,11 @@ impl Ctx {
     }
 
     fn navigate(self: &Rc<Self>, page: Page, key: Option<String>, remember: bool) {
+        self.open_page(page, key, remember, None);
+    }
+
+    /// `back` — «Назад» или «Вперёд»: страница встанет, где была.
+    fn open_page(self: &Rc<Self>, page: Page, key: Option<String>, remember: bool, back: Option<scroll_memory::Spot>) {
         let key = match key {
             Some(k) if page == Page::List && k.strip_prefix("playlist:").and_then(|s| s.strip_suffix(":3")) == Some(self.st.borrow().uid.as_str()) => Some("likes".into()),
             key => key,
@@ -616,16 +622,20 @@ impl Ctx {
         // Поле ввода старой страницы исчезает вместе с ней и о потере фокуса не сообщает.
         app.set_text_focused(false);
         let from = app.get_page();
+        let cur = self.here();
+        let moved = cur.0 != page || cur.1 != key;
         if remember {
-            let cur = self.here();
             let mut st = self.st.borrow_mut();
-            if st.history.last() != Some(&cur) && (cur.0 != page || cur.1 != key) {
-                st.history.push(cur);
+            if moved && st.history.last().map(|v| &v.0) != Some(&cur) {
+                st.history.push((cur, scroll_memory::take(&app)));
                 if st.history.len() > 100 {
                     st.history.remove(0);
                 }
             }
             st.forward.clear();
+        }
+        if moved {
+            scroll_memory::show(&app, back);
         }
         if page != Page::List {
             self.images.cancel_pending();
@@ -1323,24 +1333,30 @@ impl Ctx {
         l.tracks.get(idx).cloned()
     }
 
-    fn list_id(l: &ListData) -> String {
+    fn list_id(l: &ListData, page: &str) -> String {
         match (&l.playlist, &l.album, &l.artist) {
             (Some(p), _, _) => format!("{}:{}", p.uid, p.kind),
             (_, Some(a), _) => a.id.clone(),
             (_, _, Some(a)) => a.id.clone(),
-            _ => "likes".into(),
+            _ if l.kind == ListKind::Likes => "likes".into(),
+            _ => page.to_owned(),
         }
+    }
+
+    fn shown_list_id(&self, list: &ListData) -> String {
+        Self::list_id(list, self.st.borrow().list_key.as_deref().unwrap_or_default())
     }
 
     /// Открытый список или исполнитель сейчас в плеере: «Слушать» в шапке ставит на паузу.
     fn update_source(&self, source: &Source) {
-        let playing = |is: fn(ListKind) -> bool, id: &str| matches!(source, Source::List { kind, id: current, .. } if is(*kind) && current == id);
-        let list = self.list().is_some_and(|d| match &*d {
-            Data::List(l) if l.kind == ListKind::Artist => playing(|k| k == ListKind::Artist, &Self::list_id(l)),
-            Data::List(l) => playing(|k| k != ListKind::Artist, &Self::list_id(l)),
+        let playing = |expected: ListKind, id: &str| {
+            matches!(source, Source::List { kind, id: current, .. } if *kind == expected && current == id)
+        };
+        let list = self.list().is_some_and(|data| match &*data {
+            Data::List(l) => playing(l.kind, &self.shown_list_id(l)),
             _ => false,
         });
-        let artist = self.current_artist().is_some_and(|(id, _)| playing(|k| k == ListKind::Artist, &id));
+        let artist = self.current_artist().is_some_and(|(id, _)| playing(ListKind::Artist, &id));
         let ui = self.ui();
         let app = ui.global::<App>();
         app.set_list_source(list);
@@ -1355,7 +1371,7 @@ impl Ctx {
             let data = self.list()?;
             let Data::List(l) = &*data else { return None };
             // Трек из другого списка подсвечивается на странице своего альбома, как у оригинала (#188).
-            let same_list = matches!(&s.source, Source::List { id, .. } if *id == Self::list_id(l));
+            let same_list = matches!(&s.source, Source::List { kind, id, .. } if *kind == l.kind && *id == self.shown_list_id(l));
             if !same_list && l.kind != ListKind::Album {
                 return None;
             }
@@ -1420,7 +1436,7 @@ impl Ctx {
             _ => Source::Wave,
         };
         self.player.send(Cmd::PlayList {
-            source: Source::List { kind: l.kind, id: Self::list_id(l), title: l.title.clone() },
+            source: Source::List { kind: l.kind, id: self.shown_list_id(l), title: l.title.clone() },
             tracks: l.tracks.clone(),
             start,
             after: After::Wave(wave),
@@ -1614,8 +1630,17 @@ fn rescale(ui: &AppWindow, force: bool) {
     if !force && (w.scale_factor() - target).abs() < 0.001 {
         return;
     }
-    w.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: target });
-    w.dispatch_event(slint::platform::WindowEvent::Resized { size: phys.to_logical(target) });
+    // Windows: масштаб окна задаёт само приложение (DPI монитора). На Linux масштабом владеет
+    // композитор: синтетические события заставляют Slint менять размер настоящего окна, и на
+    // широком экране окно растёт с каждым тиком — `Resized` считается от `target`, а следующий
+    // пересчёт берёт уже новый размер (#252).
+    #[cfg(windows)]
+    {
+        w.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: target });
+        w.dispatch_event(slint::platform::WindowEvent::Resized { size: phys.to_logical(target) });
+    }
+    #[cfg(not(windows))]
+    let _ = (phys, target);
     if force {
         full_repaint(ui);
     }
@@ -2487,6 +2512,7 @@ pub fn run(start_hidden: bool) -> Result<(), slint::PlatformError> {
     landing_ui::register(&app);
     playlist_cards::register(&app);
     history_ui::register(&app);
+    scroll_memory::register(&app);
     track_about::register(&app);
     landing_ui::load_concert_assets(&app);
 
@@ -2811,6 +2837,8 @@ fn install_mpris(ui: &AppWindow, player: &Player) {
                 Event::Seek(sec) => p.send(Cmd::Seek(sec)),
                 Event::SeekBy(sec) => p.send(Cmd::Seek((s.position + sec).max(0.0))),
                 Event::Volume(v) => app.invoke_set_volume(v),
+                Event::Repeat(repeat) => p.send(Cmd::Repeat(repeat)),
+                Event::Shuffle(on) => p.send(Cmd::Shuffle(on)),
                 Event::Raise => reveal(&ui),
                 Event::Quit => quit(),
             }
@@ -4951,17 +4979,17 @@ impl Ctx {
     }
 
     fn go_back(self: &Rc<Self>) {
-        let Some(prev) = self.st.borrow_mut().history.pop() else { return };
-        let cur = self.here();
+        let Some((prev, spot)) = self.st.borrow_mut().history.pop() else { return };
+        let cur = (self.here(), scroll_memory::take(&self.ui().global::<App>()));
         self.st.borrow_mut().forward.push(cur);
-        self.navigate(prev.0, prev.1, false);
+        self.open_page(prev.0, prev.1, false, Some(spot));
     }
 
     fn go_forward(self: &Rc<Self>) {
-        let Some(next) = self.st.borrow_mut().forward.pop() else { return };
-        let cur = self.here();
+        let Some((next, spot)) = self.st.borrow_mut().forward.pop() else { return };
+        let cur = (self.here(), scroll_memory::take(&self.ui().global::<App>()));
         self.st.borrow_mut().history.push(cur);
-        self.navigate(next.0, next.1, false);
+        self.open_page(next.0, next.1, false, Some(spot));
     }
 
     /// Ушли со страницы: отдать её модели и обложки. Данные остаются в кэше сети,
@@ -5518,8 +5546,17 @@ fn register_extra(app: &App) {
     app.on_artist_play_track(|i| {
         with_ctx(|c| {
             let Some((id, name)) = c.current_artist() else { return };
-            let tracks = c.st.borrow().artist_tracks.clone();
-            c.play_tracks(tracks, i.max(0) as usize, ListKind::Artist, &id, &name);
+            let Ok(i) = usize::try_from(i) else { return };
+            let Some(track_id) = c.st.borrow().artist_tracks.get(i).map(|track| track.id.clone()) else { return };
+            let state = c.player.state();
+            if matches!(&state.source, Source::List { kind: ListKind::Artist, id: current, .. } if current == &id)
+                && state.track.as_ref().is_some_and(|track| track.id == track_id) {
+                return c.player.send(Cmd::PlayPause);
+            }
+            if let Some(net) = c.st.borrow().net.clone() {
+                net.play_artist(&c.player, &id, &name, Some(track_id));
+            }
+            c.start();
         })
     });
     app.on_artist_like_track(|i| {
@@ -5818,4 +5855,20 @@ fn queue_toasts_match_the_original_dictionary() {
     assert_eq!(queue_toast("Плейлист", "Мне нравится", false), "Плейлист Мне нравится добавлен в конец очереди");
     assert_eq!(queue_toast("Глава", "Пролог", true), "Глава Пролог добавлена в начало очереди");
     assert_eq!(queue_toast("Выпуск", "№1", false), "Выпуск №1 добавлен в конец очереди");
+}
+
+#[cfg(test)]
+#[test]
+fn collection_header_distinguishes_its_playback_queue() {
+    let mut list = ListData {
+        kind: ListKind::Tracks, title: String::new(), covers: Vec::new(), tracks: Vec::new(),
+        playlist: None, album: None, artist: None,
+    };
+    let dislikes = Ctx::list_id(&list, "dislikes");
+    let episodes = Ctx::list_id(&list, "new-episodes");
+    list.kind = ListKind::Likes;
+    let likes = Ctx::list_id(&list, "likes");
+    assert_ne!(dislikes, episodes);
+    assert_ne!(dislikes, likes);
+    assert_ne!(episodes, likes);
 }
