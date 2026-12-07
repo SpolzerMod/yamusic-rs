@@ -267,6 +267,8 @@ fn finish_reveal(weak: slint::Weak<AppWindow>, first: bool, tries: u32) {
     if first {
         apply_ui_scale(&ui);
         sys::prepare(ui.window());
+        #[cfg(target_os = "linux")]
+        ui.window().with_winit_window(|w| w.set_decorations(!ui.global::<App>().get_mini()));
         keep_on_screen(ui.window());
     }
     sys::raise(ui.window());
@@ -698,6 +700,8 @@ pub(super) fn bind_window(ui: &AppWindow, places: &Rc<Places>, player: &Player) 
                 if was_max {
                     ww.set_maximized(false);
                 }
+                #[cfg(target_os = "linux")]
+                ww.set_decorations(false);
                 ww.set_min_inner_size(Some(if app.get_classic() { LogicalSize::new(150.0, 150.0) } else { LogicalSize::new(320.0, 88.0) }));
             });
             let k = w.scale_factor();
@@ -737,6 +741,8 @@ pub(super) fn bind_window(ui: &AppWindow, places: &Rc<Places>, player: &Player) 
             #[cfg(windows)]
             sys::set_frame(w, frame(&ui));
             w.with_winit_window(|ww| {
+                #[cfg(target_os = "linux")]
+                ww.set_decorations(true);
                 ww.set_max_inner_size(None::<LogicalSize<f64>>);
                 ww.set_min_inner_size(Some(LogicalSize::new(960.0, 640.0)));
             });
