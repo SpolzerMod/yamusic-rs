@@ -65,6 +65,12 @@ impl Ctx {
         app.set_list_desc(SharedString::new());
         app.set_list_year(SharedString::new());
         app.set_list_likes(SharedString::new());
+        app.set_list_release(SharedString::new());
+        app.set_list_album_meta(SharedString::new());
+        app.set_list_recent(false);
+        app.set_list_private(false);
+        app.set_list_ai(false);
+        app.set_list_has_owner_playlists(false);
         app.set_list_label(SharedString::new());
         app.set_list_label_id(SharedString::new());
         app.set_list_own(false);
@@ -92,8 +98,48 @@ impl Ctx {
                 app.set_list_meta(a.map(|a| a.artists.clone()).unwrap_or_default().into());
                 let names: Vec<SharedString> = a.map(|a| a.artist_list.iter().map(|x| SharedString::from(x.name.as_str())).collect()).unwrap_or_default();
                 app.set_list_artists(ModelRc::from(Rc::new(VecModel::from(names))));
-                app.set_list_year(a.and_then(|a| a.year).map(|y| y.to_string()).unwrap_or_default().into());
+                let release = a.map(|a| date_ru(&a.release_date)).unwrap_or_default();
+                // BetterInfo скрывает исходный год релиза, когда показывает полную дату.
+                app.set_list_year(
+                    if release.is_empty() {
+                        a.and_then(|a| a.year).map(|y| y.to_string()).unwrap_or_default()
+                    } else {
+                        String::new()
+                    }
+                    .into(),
+                );
                 app.set_list_likes(a.map(|a| group_digits(a.likes)).unwrap_or_default().into());
+                let mut facts = Vec::new();
+                if let Some(a) = a {
+                    let genre = crate::gui::betterinfo::genre_ru(&a.genre);
+                    if !genre.is_empty() {
+                        facts.push(genre);
+                    }
+                    let count = if a.track_count > 0 { a.track_count } else { l.tracks.len() as u64 };
+                    let summary = crate::gui::betterinfo::track_summary(count, a.duration_ms);
+                    if !summary.is_empty() {
+                        facts.push(summary);
+                    }
+                }
+                app.set_list_release(release.into());
+                app.set_list_album_meta(facts.join(" • ").into());
+                app.set_list_recent(a.is_some_and(|a| crate::gui::betterinfo::new_release(&a.release_date, a.recent)));
+                if self.st.borrow().cfg.betterinfo_ai {
+                    let ids: Vec<String> = a.map(|a| a.artist_list.iter().map(|x| x.id.clone()).collect()).unwrap_or_default();
+                    let cur_key = self.st.borrow().list.key.clone();
+                    if !ids.is_empty() {
+                        std::thread::spawn(move || {
+                            let is_ai = yamusic_core::api::ai_artist_check(&ids);
+                            let _ = slint::invoke_from_event_loop(move || {
+                                with_ctx(|c| {
+                                    if c.st.borrow().list.key == cur_key {
+                                        c.ui().global::<App>().set_list_ai(is_ai);
+                                    }
+                                });
+                            });
+                        });
+                    }
+                }
                 app.set_list_label(a.map(|a| a.label.clone()).unwrap_or_default().into());
                 app.set_list_label_id(a.and_then(|a| a.label_id).map(|id| id.to_string()).unwrap_or_default().into());
                 app.set_list_liked(a.is_some_and(|a| self.st.borrow().collection.liked_albums.contains(&a.id)));
@@ -113,6 +159,7 @@ impl Ctx {
             _ => {
                 let p = l.playlist.as_ref();
                 let date = p.map(|p| date_ru(&p.modified)).unwrap_or_default();
+                let created = p.map(|p| date_ru(&p.created)).unwrap_or_default();
                 let mine = p.is_some_and(|p| p.uid == self.st.borrow().uid);
                 let raw = p.map(|p| p.description.clone()).unwrap_or_default();
                 app.set_list_desc_raw(raw.clone().into());
@@ -131,14 +178,38 @@ impl Ctx {
                     }
                 }
                 app.set_list_desc(desc.into());
-                app.set_list_meta(
-                    match p {
-                        Some(p) if !date.is_empty() => format!("{} обновил плейлист {date}", p.owner),
-                        Some(p) => p.owner.clone(),
-                        None => String::new(),
+                let mut meta = String::new();
+                if let Some(p) = p {
+                    if date.is_empty() {
+                        meta = p.owner.clone();
+                    } else if p.owner.is_empty() {
+                        meta = format!("Обновлён {date}");
+                    } else {
+                        meta = format!("{} обновил плейлист {date}", p.owner);
                     }
-                    .into(),
-                );
+                    if !created.is_empty() {
+                        if meta.is_empty() {
+                            meta = format!("Создан {created}");
+                        } else {
+                            meta.push_str(&format!(" / создано {created}"));
+                        }
+                    }
+                }
+                let count = p.map(|p| if p.track_count > 0 { p.track_count } else { l.tracks.len() as u64 }).unwrap_or(l.tracks.len() as u64);
+                let stats = if l.kind == ListKind::Playlist {
+                    p.map(|p| crate::gui::betterinfo::track_summary(count, p.duration_ms)).unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                if !stats.is_empty() {
+                    if !meta.is_empty() {
+                        meta.push_str(" • ");
+                    }
+                    meta.push_str(&stats);
+                }
+                app.set_list_meta(meta.into());
+                app.set_list_private(p.is_some_and(|p| p.private));
+                app.set_list_has_owner_playlists(p.is_some_and(|p| !p.owner_playlists.is_empty() && !p.owner.is_empty()));
                 if let Some(c) = p.and_then(|p| p.color) {
                     app.set_list_tint(soft(c));
                 }
@@ -227,6 +298,9 @@ impl Ctx {
             .iter()
             .map(|&i| {
                 let mut item = self.track_item(&l.tracks[i]);
+                if l.kind == ListKind::Playlist {
+                    item.added = l.tracks[i].added_at.map(crate::gui::betterinfo::added_ru).unwrap_or_default().into();
+                }
                 if let Some(cover) = loaded.get(&item.id) {
                     item.cover = cover.clone();
                 }
@@ -595,6 +669,43 @@ pub(super) fn bind(app: &App) {
                 _ => return,
             };
             c.play_trailer(path);
+        })
+    });
+    app.on_open_owner_playlists(|| {
+        with_ctx(|c| {
+            let Some(data) = c.list() else { return };
+            let Data::List(l) = &*data else { return };
+            let Some(p) = &l.playlist else { return };
+            if p.owner_playlists.is_empty() {
+                return;
+            }
+            let cards: Vec<yamusic_core::api::Card> = p
+                .owner_playlists
+                .iter()
+                .map(|op| yamusic_core::api::Card {
+                    title: op.title.clone(),
+                    subtitle: tracks_word(op.track_count),
+                    target: target::playlist(&op.uid, &op.kind),
+                    covers: op.cover.iter().cloned().collect(),
+                    ..Default::default()
+                })
+                .collect();
+            let ui = c.ui();
+            let app = ui.global::<App>();
+            app.set_owner_playlists_title(format!("Плейлисты {}", p.owner).into());
+            app.set_owner_playlists(c.card_model("owner-playlists", &cards, 48.0));
+            app.set_owner_playlists_open(true);
+        })
+    });
+    app.on_open_owner_playlist(|i| {
+        with_ctx(|c| {
+            let Some(data) = c.list() else { return };
+            let Data::List(l) = &*data else { return };
+            let Some(op) = l.playlist.as_ref().and_then(|p| p.owner_playlists.get(i.max(0) as usize)) else {
+                return;
+            };
+            c.ui().global::<App>().set_owner_playlists_open(false);
+            c.navigate(Page::List, Some(target::playlist(&op.uid, &op.kind)), true);
         })
     });
 }

@@ -1,7 +1,7 @@
 // Альбом, плейлист и «Мне нравится»: шапка, список треков, редактирование плейлиста.
 
 import { Theme } from "theme.slint";
-import { Icons, Icon, Cover, Shimmer, NavArrows, Field, ArtistLinks, ScrollBar, Label } from "widgets.slint";
+import { Icons, Icon, Cover, Shimmer, NavArrows, Field, ArtistLinks, PrivateMark, AiBadge, ScrollBar, Label } from "widgets.slint";
 import { T, App } from "state.slint";
 import { TrackItem } from "models.slint";
 import { TrackRow, AlbumTrackRow, Tab } from "rows.slint";
@@ -160,14 +160,22 @@ component ListContent inherits TouchArea {
             }
         }
 
-        Label {
+        HorizontalLayout {
             visible: !plain;
             x: text-x;
             y: 85px;
-            text: App.list-kind-label;
-            font-size: Theme.font-size-label-m;
-            font-weight: 500;
-            color: Theme.controls-color-primary-text-enabled;
+            height: 20px;
+            spacing: 6px;
+            alignment: start;
+            Label {
+                text: App.list-kind-label;
+                font-size: Theme.font-size-label-m;
+                font-weight: 500;
+                color: Theme.controls-color-primary-text-enabled;
+            }
+            // BetterInfo: замок у приватного плейлиста, ИИ-метка у альбома.
+            if playlist && App.list-private: PrivateMark { y: 2px; size: 16px; }
+            if album && App.list-ai: AiBadge { y: -1px; }
         }
         title := Label {
             x: text-x;
@@ -266,6 +274,50 @@ component ListContent inherits TouchArea {
                 color: Theme.controls-color-primary-text-enabled;
             }
         }
+        // BetterInfo: полная дата релиза, жанр и число треков с длительностью.
+        if album && (App.list-release != "" || App.list-album-meta != ""): HorizontalLayout {
+            x: text-x;
+            y: 190px;
+            width: parent.width - text-x - pad;
+            height: 20px;
+            spacing: 6px;
+            alignment: start;
+            if App.list-release != "": Label {
+                text: App.list-release;
+                horizontal-stretch: 0;
+                vertical-alignment: center;
+                font-size: Theme.font-size-label-m;
+                font-weight: 500;
+                color: Theme.controls-color-primary-text-enabled;
+            }
+            if App.list-recent: Rectangle {
+                width: 16px;
+                height: 16px;
+                Icon { source: Icons.chart-new; size: 16px; colorize: Theme.controls-color-primary-text-enabled; }
+                TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    changed has-hover => {
+                        if self.has-hover {
+                            App.hint-text = "Новый релиз";
+                            App.hint-x = self.absolute-position.x + self.width / 2;
+                            App.hint-y = self.absolute-position.y;
+                            App.hint-open = true;
+                        } else {
+                            App.hint-open = false;
+                        }
+                    }
+                }
+            }
+            if App.list-album-meta != "": Label {
+                text: (App.list-release != "" ? " • " : "") + App.list-album-meta;
+                horizontal-stretch: 1;
+                overflow: elide;
+                vertical-alignment: center;
+                font-size: Theme.font-size-label-m;
+                font-weight: 500;
+                color: Theme.controls-color-primary-text-enabled;
+            }
+        }
         one-line := Text {
             visible: false;
             text: "Ag";
@@ -358,15 +410,44 @@ component ListContent inherits TouchArea {
             }
             cancel-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { App.list-edit = 0; } }
         }
-        if !album && !plain: Label {
+        if !album && !plain: HorizontalLayout {
             x: text-x;
             y: short-head ? 162px : App.list-edit == 2 ? 374px : 190px + desc-extra + edit-shift;
             width: parent.width - text-x - pad;
-            text: App.list-meta;
-            overflow: elide;
-            font-size: Theme.font-size-label-m;
-            font-weight: 500;
-            color: Theme.controls-color-primary-text-enabled;
+            height: 20px;
+            spacing: 8px;
+            alignment: start;
+            Label {
+                text: App.list-meta;
+                horizontal-stretch: 1;
+                overflow: elide;
+                vertical-alignment: center;
+                font-size: Theme.font-size-label-m;
+                font-weight: 500;
+                color: Theme.controls-color-primary-text-enabled;
+            }
+            if playlist && App.list-has-owner-playlists: owner-more := Rectangle {
+                width: owner-more-txt.preferred-width;
+                height: 20px;
+                owner-more-txt := Text {
+                    text: "Плейлисты автора";
+                    vertical-alignment: center;
+                    font-size: Theme.font-size-label-m;
+                    font-weight: 500;
+                    color: owner-more-ta.has-hover ? Theme.controls-color-primary-text-hovered : Theme.controls-color-primary-text-enabled-variant;
+                }
+                if owner-more-ta.has-hover: Rectangle {
+                    x: 0;
+                    y: (parent.height + owner-more-txt.font-size) / 2 + 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: owner-more-txt.color;
+                }
+                owner-more-ta := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { App.open-owner-playlists(); }
+                }
+            }
         }
 
         if !plain: Rectangle {
@@ -621,6 +702,7 @@ component ListContent inherits TouchArea {
                 current: idx == App.list-current;
                 removable: own;
                 show-best: root.playlist;
+                show-index: root.playlist;
                 play => { App.play-list(idx); }
                 like => { App.like-track(idx); }
                 remove => { App.list-remove-track(idx); }

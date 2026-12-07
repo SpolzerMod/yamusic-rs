@@ -6,9 +6,10 @@ use std::sync::Arc;
 use slint::{Color, ComponentHandle};
 use yamusic_core::api::target;
 use yamusic_core::data::net_store::Data;
-use yamusic_core::fmt::{plural_word as plural, tracks_word};
+use yamusic_core::fmt::{group_digits, plural_word as plural, tracks_word};
 use yamusic_core::player::{Cmd, ListKind, Source};
 
+use crate::gui::betterinfo::{artist_facts, artist_likes};
 use crate::gui::{with_ctx, App, Ctx, Page};
 
 /// Картинка блока «Знакомое вам» на странице исполнителя — адрес из FamiliarYou оригинала.
@@ -38,8 +39,41 @@ impl Ctx {
                 let Data::Artist(a) = &*data else { return };
                 app.set_ar_name(a.name.clone().into());
                 app.set_ar_listeners(a.listeners.map(yamusic_core::fmt::listeners_word).unwrap_or_default().into());
+                app.set_ar_description(a.description.clone().into());
+                app.set_ar_facts(artist_facts(a).into());
+                let delta = a
+                    .listeners_delta
+                    .filter(|d| *d != 0)
+                    .map(|d| {
+                        let n = if d > 0 {
+                            format!("+{}", group_digits(d as u64))
+                        } else {
+                            format!("-{}", group_digits(d.unsigned_abs()))
+                        };
+                        format!("{n} за последние 28 дней")
+                    })
+                    .unwrap_or_default();
+                app.set_ar_delta(delta.into());
+                app.set_ar_delta_positive(a.listeners_delta.is_some_and(|d| d > 0));
+                let liked = self.st.borrow().artist.liked.contains(&a.id);
+                app.set_ar_liked(liked);
+                app.set_ar_likes(artist_likes(a, liked).into());
+                app.set_ar_ai(false);
+                if self.st.borrow().cfg.betterinfo_ai {
+                    let aid = a.id.clone();
+                    let cur_key = key.clone();
+                    std::thread::spawn(move || {
+                        let is_ai = yamusic_core::api::ai_artist_check(&[aid]);
+                        let _ = slint::invoke_from_event_loop(move || {
+                            with_ctx(|c| {
+                                if c.st.borrow().artist.key.as_deref() == Some(cur_key.as_str()) {
+                                    c.ui().global::<App>().set_ar_ai(is_ai);
+                                }
+                            });
+                        });
+                    });
+                }
                 app.set_ar_tint(a.color.map(|c| Color::from_argb_u8(178, c[0], c[1], c[2])).unwrap_or(Color::from_argb_u8(0, 0, 0, 0)));
-                app.set_ar_liked(self.st.borrow().artist.liked.contains(&a.id));
                 self.load_disliked_artists();
                 app.set_ar_pinned(self.st.borrow().collection.pins.iter().any(|p| p.target == key));
                 app.set_ar_popular(self.track_model(&a.popular));
@@ -185,7 +219,16 @@ pub(super) fn bind(app: &App) {
             } else {
                 c.st.borrow_mut().artist.liked.remove(&id);
             }
-            c.ui().global::<App>().set_ar_liked(liked);
+            let likes = c.st.borrow().artist.shown.as_ref().and_then(|d| match &**d {
+                Data::Artist(a) => a.likes,
+                _ => None,
+            });
+            let ui = c.ui();
+            let app = ui.global::<App>();
+            app.set_ar_liked(liked);
+            if let Some(likes) = likes.filter(|l| *l > 0) {
+                app.set_ar_likes(group_digits(likes + u64::from(liked)).into());
+            }
             let Some(net) = c.st.borrow().net.clone() else { return };
             std::thread::spawn(move || {
                 match net.api.like_entity(&net.uid, "artists", &id, !liked) {

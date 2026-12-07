@@ -14,13 +14,13 @@ pub mod ynison;
 
 pub mod landing_classic;
 
-pub use catalog::genre_names;
+pub use catalog::{ai_artist_check, genre_names};
 pub use client::{iso_now, set_lang, Api, StreamUrl, CLASSIC, QUALITY, STOPPED};
 pub use collection::{Upload, ADD_TO_END, UPLOAD_LIMIT};
 pub use types::{
-    album_card, album_kind_word, artist_card, pic, pic_wide, playlist_card, Account, Album, AlbumAbout, Artist, ArtistFull, Batch, Card, Collection,
-    Lyrics, Mood, Named, Pin, Playlist, RadioStation, Res, Search, SearchLanding, SyncLine, Track, TrackInfo, VibeRoom, WaveSession, WaveSettingGroup, WheelItem,
-    WAVE,
+    album_card, album_kind_word, artist_card, local_day, pic, pic_wide, playlist_card, Account, Album, AlbumAbout, Artist, ArtistFull, Batch, Card, Collection,
+    Lyrics, Mood, Named, OwnerPlaylist, Pin, Playlist, RadioStation, Res, Search, SearchLanding, SyncLine, Track, TrackInfo, VibeRoom, WaveSession,
+    WaveSettingGroup, WheelItem, WAVE,
 };
 pub use wave::{allow_explicit, session_event, wave_key, ALLOW_EXPLICIT, LESS_AI};
 

@@ -102,7 +102,14 @@ impl Api {
 
     pub fn artist_full(&self, id: &str) -> Res<ArtistFull> {
         let info = self.get_raw(&format!("/artists/{id}/info"))?;
+        // `info` отдаёт слушателей и лайки, а описание, жанры, страны и даты — `brief-info`.
+        let brief = self.get_raw(&format!("/artists/{id}/brief-info")).unwrap_or_default();
         let a = info.get("artist").and_then(parse_artist).ok_or("нет данных об исполнителе")?;
+        let empty = Value::Null;
+        let ba = brief.pointer("/result/artist").or_else(|| brief.get("artist")).unwrap_or(&empty);
+        let strings = |v: Option<&Value>| {
+            v.and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
+        };
         let tracks = self.get_raw(&format!("/artists/{id}/tracks")).unwrap_or_default();
         let fam = self.get_raw(&format!("/artists/{id}/familiar-you/info?withWaveInfo=true&withCollectionInfo=true")).unwrap_or_default();
         let block = |b: &str| cards(&self.get_raw(&format!("/artists/{id}/blocks/{b}")).unwrap_or_default());
@@ -117,6 +124,25 @@ impl Api {
             cover: a.cover.clone(),
             color: a.color,
             listeners: info.pointer("/stats/lastMonthListeners").and_then(|x| x.as_u64()),
+            listeners_delta: info
+                .pointer("/stats/lastMonthListenersDelta")
+                .or_else(|| ba.pointer("/stats/lastMonthListenersDelta"))
+                .and_then(Value::as_i64),
+            description: super::types::plain_text(
+                ba.pointer("/description/text")
+                    .and_then(Value::as_str)
+                    .or_else(|| ba.get("description").and_then(Value::as_str))
+                    .or_else(|| info.get("description").and_then(Value::as_str))
+                    .unwrap_or(""),
+            ),
+            genres: strings(ba.get("genres")),
+            countries: strings(ba.get("countries")),
+            full_names: strings(ba.get("fullNames")).into_iter().filter(|n| n != &a.name).collect(),
+            birth_date: str_of(ba, "initDate"),
+            end_date: str_of(ba, "endDate"),
+            likes: info.get("likesCount").and_then(Value::as_u64).or_else(|| ba.get("likesCount").and_then(Value::as_u64)),
+            album_count: ba.pointer("/counts/directAlbums").and_then(Value::as_u64),
+            track_count: ba.pointer("/counts/tracks").and_then(Value::as_u64),
             popular: tracks.get("tracks").and_then(|t| t.as_array()).map(|a| a.iter().filter_map(parse_track).take(if CLASSIC.load(Ordering::Relaxed) { 10 } else { 5 }).collect()).unwrap_or_default(),
             familiar_tracks: fam.pointer("/collection/trackCount").and_then(|x| x.as_u64()).unwrap_or(0)
                 + fam.pointer("/wave/trackCount").and_then(|x| x.as_u64()).unwrap_or(0),
@@ -404,6 +430,61 @@ impl Api {
         let v = self.get(&format!("/tracks/{id}/supplement"), &[])?;
         Ok(plain_text(&str_of(&v, "description")))
     }
+}
+
+/// Проверка, является ли хоть один из артистов ИИ-исполнителем (каталог `iimuzyka.top`, BetterInfo).
+pub fn ai_artist_check(ids: &[String]) -> bool {
+    use std::collections::{HashMap, HashSet};
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Duration;
+
+    static CACHE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let mut seen = HashSet::new();
+    let mut client: Option<reqwest::blocking::Client> = None;
+
+    for id in ids {
+        if id.is_empty() || !seen.insert(id.as_str()) {
+            continue;
+        }
+        if let Ok(guard) = cache.lock() {
+            if let Some(&hit) = guard.get(id) {
+                if hit {
+                    return true;
+                }
+                continue;
+            }
+        }
+        let http = client.get_or_insert_with(|| {
+            reqwest::blocking::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(10))
+                .connect_timeout(Duration::from_secs(5))
+                .build()
+                .unwrap_or_else(|_| reqwest::blocking::Client::new())
+        });
+        let url = format!("https://iimuzyka.top/{id}");
+        let Ok(resp) = http.get(&url).send() else {
+            continue;
+        };
+        let status = resp.status();
+        if !status.is_success() && status.as_u16() != 404 && !status.is_redirection() {
+            continue;
+        }
+        let is_ai = status.is_success();
+        if let Ok(mut guard) = cache.lock() {
+            if guard.len() >= 256 {
+                if let Some(k) = guard.keys().next().cloned() {
+                    guard.remove(&k);
+                }
+            }
+            guard.insert(id.clone(), is_ai);
+        }
+        if is_ai {
+            return true;
+        }
+    }
+    false
 }
 
 

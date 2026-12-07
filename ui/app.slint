@@ -14,7 +14,7 @@ import { GridPage } from "grid.slint";
 import { AccountMenu, SettingsPage, LoginScreen } from "account.slint";
 import { FullscreenPlayer } from "fullscreen.slint";
 import { TrackMenu, SoundSettings } from "popups.slint";
-import { ShortcutsModal, OverviewModal, AboutModal, VibeInviteModal } from "modals.slint";
+import { ShortcutsModal, OverviewModal, AboutModal, VibeInviteModal, OwnerPlaylistsModal } from "modals.slint";
 import { TrackAboutModal } from "track_about.slint";
 import { TrackCard } from "track_card.slint";
 import { T, App, Dialogs } from "state.slint";
@@ -395,6 +395,19 @@ export component AppWindow inherits Window {
         height: vibe-invite.height;
         rise: 8px;
         vibe-invite := VibeInviteModal { }
+    }
+
+    if App.owner-playlists-open: Rectangle {
+        background: Theme.background-color-primary-enabled-overlay;
+        TouchArea { clicked => { App.owner-playlists-open = false; } }
+    }
+    if App.owner-playlists-open: Fade {
+        x: (parent.width - owner-pls.width) / 2;
+        y: (parent.height - owner-pls.height) / 2;
+        width: owner-pls.width;
+        height: owner-pls.height;
+        rise: 8px;
+        owner-pls := OwnerPlaylistsModal { limit: root.height - Theme.spacer-size-xxxxl; }
     }
 
     // «О приложении»: так же, по центру на подложке (overlayColor «full» у оригинала).

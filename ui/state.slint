@@ -173,6 +173,19 @@ export global App {
     callback list-open-artist(int);
     in property <string> list-year;
     in property <string> list-likes;
+    // BetterInfo: полная дата релиза, жанр и число треков с длительностью у альбома.
+    in property <string> list-release;
+    in property <string> list-album-meta;
+    in property <bool> list-recent;
+    // BetterInfo: замок у приватного плейлиста, ИИ-метка, другие плейлисты автора.
+    in property <bool> list-private;
+    in property <bool> list-ai;
+    in property <bool> list-has-owner-playlists;
+    in-out property <bool> owner-playlists-open;
+    in property <string> owner-playlists-title;
+    in property <[CardItem]> owner-playlists;
+    callback open-owner-playlists();
+    callback open-owner-playlist(int);
     in property <string> list-label;
     in property <string> list-label-id;
     in property <bool> list-own;
@@ -330,6 +343,13 @@ export global App {
     in property <bool> ar-loading: true;
     in property <string> ar-name;
     in property <string> ar-listeners;
+    // BetterInfo: описание, факты, изменение слушателей, лайки и ИИ-метка.
+    in property <string> ar-description;
+    in property <string> ar-facts;
+    in property <string> ar-delta;
+    in property <bool> ar-delta-positive;
+    in property <string> ar-likes;
+    in property <bool> ar-ai;
     in property <image> ar-cover;
     in property <color> ar-tint: #00000000;
     in property <bool> ar-liked;
@@ -505,6 +525,8 @@ export global App {
     // Статус «Слушает» в профиле Discord и что с ним сейчас.
     in property <bool> discord-on;
     in property <string> discord-status;
+    // Проверять ИИ-исполнителей через iimuzyka.top (BetterInfo).
+    in property <bool> betterinfo-ai;
     // Запуск вместе с Windows (сразу в трее).
     in property <bool> autostart;
     // На Linux нет трея и словарей официального клиента.

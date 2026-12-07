@@ -3,6 +3,7 @@
 slint::include_modules!();
 
 mod album_about;
+mod betterinfo;
 mod classic;
 mod covers;
 mod fullscreen;
@@ -107,6 +108,8 @@ impl Ctx {
             num: 0,
             date: SharedString::new(),
             soon: false,
+            // Дату добавления показывает только страница плейлиста (`apply_filter`).
+            added: SharedString::new(),
         }
     }
 
@@ -213,6 +216,7 @@ pub fn run(start_hidden: bool) -> Result<(), slint::PlatformError> {
 
     let platform = PlatformHandles::spawn(&player, cfg.discord_enabled, cfg.discord_app_id.clone());
     app.set_discord_on(cfg.discord_enabled);
+    app.set_betterinfo_ai(cfg.betterinfo_ai);
     app.set_autostart(sys::autostart_enabled());
     app.set_check_updates(cfg.check_updates);
     app.set_update_install_supported(cfg!(windows));

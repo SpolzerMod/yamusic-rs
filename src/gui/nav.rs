@@ -110,6 +110,12 @@ impl Ctx {
                         drop(st);
                         app.set_ar_name(SharedString::new());
                         app.set_ar_listeners(SharedString::new());
+                        app.set_ar_description(SharedString::new());
+                        app.set_ar_facts(SharedString::new());
+                        app.set_ar_delta(SharedString::new());
+                        app.set_ar_delta_positive(false);
+                        app.set_ar_likes(SharedString::new());
+                        app.set_ar_ai(false);
                         app.set_ar_cover(Image::default());
                         app.set_ar_familiar(SharedString::new());
                         app.set_ar_popular(ModelRc::default());

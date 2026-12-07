@@ -339,6 +339,13 @@ impl Ctx {
                 st.cfg.discord_enabled = on;
                 st.cfg.save();
             }
+            "betterinfo-ai" => {
+                let on = !app.get_betterinfo_ai();
+                app.set_betterinfo_ai(on);
+                let mut st = self.st.borrow_mut();
+                st.cfg.betterinfo_ai = on;
+                st.cfg.save();
+            }
             "autostart" => {
                 let on = !app.get_autostart();
                 if sys::set_autostart(on) {

@@ -104,6 +104,8 @@ pub struct Track {
     pub remember_position: bool,
     /// Где остановились в прошлый раз (`streamProgress.endPositionSec`), в секундах.
     pub stream_progress: Option<f32>,
+    /// Когда трек добавили в плейлист (`tracks[].timestamp`), по местному времени.
+    pub added_at: Option<chrono::DateTime<chrono::Local>>,
 }
 
 /// `trackParameters` из ответа API.
@@ -179,6 +181,15 @@ pub struct Album {
     pub title: String,
     pub artists: String,
     pub year: Option<u32>,
+    /// Полная дата релиза ISO 8601 (`releaseDate`).
+    pub release_date: String,
+    /// Жанр из ответа (`genre`), обычно латинский id вроде `numetal`.
+    pub genre: String,
+    pub track_count: u64,
+    /// Суммарная длительность всех томов: `durationMs` или сумма треков.
+    pub duration_ms: u64,
+    /// Свежий релиз (`recent`): у оригинала рядом с датой значок.
+    pub recent: bool,
     pub kind: String,
     pub cover: Option<String>,
     pub likes: u64,
@@ -205,6 +216,16 @@ pub struct AlbumAbout {
     pub labels: Vec<(Option<NonZeroU64>, String)>,
 }
 
+/// Другой плейлист автора из `lastOwnerPlaylists` (BetterInfo).
+#[derive(Clone, Debug, Default)]
+pub struct OwnerPlaylist {
+    pub uid: String,
+    pub kind: String,
+    pub title: String,
+    pub cover: Option<String>,
+    pub track_count: u64,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Playlist {
     pub uid: String,
@@ -215,6 +236,12 @@ pub struct Playlist {
     pub description: String,
     /// "2026-10-11T09:24:09+00:00"
     pub modified: String,
+    /// Дата создания (`created`) в том же формате.
+    pub created: String,
+    /// Суммарная длительность треков (`durationMs`).
+    pub duration_ms: u64,
+    /// `visibility: "private"` — плейлист виден только владельцу.
+    pub private: bool,
     pub color: Option<[u8; 3]>,
     pub likes: u64,
     /// Логин владельца — им адресуется плейлист в коде для вставки.
@@ -223,6 +250,8 @@ pub struct Playlist {
     pub track_count: u64,
     /// Собран Яндексом для пользователя («Премьера», «Мой 2026»): у владельца служебное имя.
     pub generated: bool,
+    /// Другие плейлисты автора (`lastOwnerPlaylists`) для модального окна BetterInfo.
+    pub owner_playlists: Vec<OwnerPlaylist>,
 }
 
 impl Playlist {
@@ -458,6 +487,21 @@ pub struct ArtistFull {
     pub cover: Option<String>,
     pub color: Option<[u8; 3]>,
     pub listeners: Option<u64>,
+    /// Изменение слушателей за последние 28 дней (`lastMonthListenersDelta`).
+    pub listeners_delta: Option<i64>,
+    /// Описание из `brief-info`, уже без HTML.
+    pub description: String,
+    pub genres: Vec<String>,
+    pub countries: Vec<String>,
+    /// Настоящие имена (`fullNames`), кроме совпадающих с именем артиста.
+    pub full_names: Vec<String>,
+    /// Дата рождения/основания (`initDate`), может быть только годом.
+    pub birth_date: String,
+    /// Дата смерти/распада (`endDate`).
+    pub end_date: String,
+    pub likes: Option<u64>,
+    pub album_count: Option<u64>,
+    pub track_count: Option<u64>,
     pub popular: Vec<Track>,
     pub familiar_tracks: u64,
     pub familiar_albums: u64,
@@ -562,6 +606,7 @@ fn join_names(a: &[Named]) -> String {
 
 pub(super) fn playlist_entry_track(item: &Value, mut track: Track, revision: Option<u64>, index: usize) -> Track {
     track.playlist_slot = revision.map(|revision| Box::new(PlaylistSlot { revision, index, album: s(item.get("albumId")) }));
+    track.added_at = item.get("timestamp").and_then(Value::as_str).and_then(local_dt);
     track
 }
 
@@ -625,15 +670,49 @@ pub fn parse_track(v: &Value) -> Option<Track> {
         pub_date: v.get("pubDate").and_then(Value::as_str).and_then(local_day),
         remember_position: v.get("rememberPosition").and_then(Value::as_bool).unwrap_or(false),
         stream_progress: v.pointer("/streamProgress/endPositionSec").and_then(Value::as_f64).map(|s| s as f32),
+        added_at: None,
     })
 }
 
 /// День по местному времени из даты ISO 8601 с поясом; без времени — как есть.
-fn local_day(iso: &str) -> Option<chrono::NaiveDate> {
+pub fn local_day(iso: &str) -> Option<chrono::NaiveDate> {
     match chrono::DateTime::parse_from_rfc3339(iso) {
         Ok(t) => Some(t.with_timezone(&chrono::Local).date_naive()),
         Err(_) => chrono::NaiveDate::parse_from_str(iso.get(..10)?, "%Y-%m-%d").ok(),
     }
+}
+
+/// Момент по местному времени: дата и время добавления трека в плейлист.
+fn local_dt(iso: &str) -> Option<chrono::DateTime<chrono::Local>> {
+    match chrono::DateTime::parse_from_rfc3339(iso) {
+        Ok(t) => Some(t.with_timezone(&chrono::Local)),
+        Err(_) => {
+            use chrono::TimeZone;
+            let d = chrono::NaiveDate::parse_from_str(iso.get(..10)?, "%Y-%m-%d").ok()?;
+            chrono::Local.from_local_datetime(&d.and_hms_opt(0, 0, 0)?).single()
+        }
+    }
+}
+
+/// Суммарная длительность альбома (`le` BetterInfo): `durationMs`, а если его нет — сумма
+/// `durationMs` всех треков томов, но только когда тома полные.
+fn album_duration(v: &Value) -> u64 {
+    if let Some(d) = v.get("durationMs").and_then(Value::as_u64) {
+        return d;
+    }
+    let Some(vols) = v.get("volumes").and_then(Value::as_array) else { return 0 };
+    let all: Vec<&Value> = vols.iter().filter_map(Value::as_array).flatten().collect();
+    if all.len() < v.get("trackCount").and_then(Value::as_u64).unwrap_or(0) as usize {
+        return 0;
+    }
+    let mut sum = 0;
+    for t in all {
+        match t.get("durationMs").and_then(Value::as_u64) {
+            Some(d) => sum += d,
+            None => return 0,
+        }
+    }
+    sum
 }
 
 /// Треки всех томов альбома одним списком с заголовками дисков при нескольких томах.
@@ -707,6 +786,11 @@ pub(super) fn parse_album(v: &Value) -> Option<Album> {
             .and_then(|y| y.as_u64())
             .and_then(|y| u32::try_from(y).ok())
             .or_else(|| v.get("releaseDate").and_then(|d| d.as_str()).and_then(|d| d.get(..4)).and_then(|y| y.parse().ok())),
+        release_date: str_of(v, "releaseDate"),
+        genre: str_of(v, "genre"),
+        track_count: v.get("trackCount").and_then(Value::as_u64).unwrap_or(0),
+        duration_ms: album_duration(v),
+        recent: v.get("recent").and_then(Value::as_bool).unwrap_or(false),
         kind: s(v.get("type")).or_else(|| s(v.get("albumType"))).unwrap_or_default(),
         cover: v
             .get("coverUri")
@@ -772,12 +856,38 @@ pub(super) fn parse_playlist(v: &Value) -> Option<Playlist> {
         covers,
         description: str_of(v, "description"),
         modified: str_of(v, "modified"),
+        created: str_of(v, "created"),
+        duration_ms: v.get("durationMs").and_then(Value::as_u64).unwrap_or(0),
+        private: str_of(v, "visibility") == "private",
         color: hex_color(v.pointer("/derivedColors/average")),
         likes: v.get("likesCount").and_then(|c| c.as_u64()).unwrap_or(0),
         login: owner.map(|o| str_of(o, "login")).unwrap_or_default(),
         track_count: v.get("trackCount").and_then(|c| c.as_u64()).unwrap_or(0),
         generated: v.get("generatedPlaylistType").is_some_and(|t| !t.is_null())
             || owner.is_some_and(|o| str_of(o, "login").starts_with("yamusic-")),
+        owner_playlists: v
+            .get("lastOwnerPlaylists")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|p| {
+                        let uid = s(p.get("uid")).or_else(|| s(p.pointer("/owner/uid"))).or_else(|| s(v.get("uid")))?;
+                        let kind = s(p.get("kind"))?;
+                        Some(OwnerPlaylist {
+                            uid,
+                            kind,
+                            title: str_of(p, "title"),
+                            cover: p
+                                .pointer("/cover/uri")
+                                .or_else(|| p.get("ogImage"))
+                                .and_then(Value::as_str)
+                                .map(String::from),
+                            track_count: p.get("trackCount").and_then(Value::as_u64).unwrap_or(0),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
 }
 
@@ -1237,6 +1347,38 @@ mod tests {
         // Без главного исполнителя фото нет.
         let none = parse_track(&json!({"id": 1, "title": "A", "cutoutCover": {"uri": "avatars.yandex.net/release/%%"}})).unwrap();
         assert_eq!(none.cutout_url(), None);
+    }
+
+    #[test]
+    fn betterinfo_album_and_playlist_fields() {
+        let a = parse_album(&json!({
+            "id": 1, "title": "A", "releaseDate": "2026-11-20T00:00:00+03:00",
+            "genre": "numetal", "trackCount": 2, "recent": true,
+            "volumes": [[{"id": 1, "title": "x", "durationMs": 1000}, {"id": 2, "title": "y", "durationMs": 2000}]]
+        }))
+        .unwrap();
+        assert_eq!(a.release_date, "2026-11-20T00:00:00+03:00");
+        assert_eq!(a.genre, "numetal");
+        assert_eq!(a.track_count, 2);
+        assert_eq!(a.duration_ms, 3000);
+        assert!(a.recent);
+
+        let p = parse_playlist(&json!({
+            "uid": 1, "kind": 2, "title": "P", "created": "2018-09-10T10:57:15+00:00",
+            "visibility": "private", "durationMs": 123000, "trackCount": 4,
+            "lastOwnerPlaylists": [{"uid": 1, "kind": 9, "title": "Other", "trackCount": 12}]
+        }))
+        .unwrap();
+        assert_eq!(p.created, "2018-09-10T10:57:15+00:00");
+        assert!(p.private);
+        assert_eq!(p.duration_ms, 123000);
+        assert_eq!(p.track_count, 4);
+        assert_eq!(p.owner_playlists.len(), 1);
+        assert_eq!(p.owner_playlists[0].kind, "9");
+
+        let item = json!({"id": 7, "timestamp": "2026-12-01T12:34:24+00:00"});
+        let track = playlist_entry_track(&item, parse_track(&json!({"id": 7, "title": "A"})).unwrap(), Some(1), 0);
+        assert_eq!(track.added_at, local_dt("2026-12-01T12:34:24+00:00"));
     }
 
     #[test]

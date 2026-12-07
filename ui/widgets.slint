@@ -584,6 +584,7 @@ export component ExplicitMark inherits Rectangle {
         mouse-cursor: MouseCursor.pointer;
         changed has-hover => {
             if self.has-hover {
+                App.hint-text = "Возрастное ограничение 18+";
                 App.hint-x = root.absolute-position.x + root.width / 2;
                 App.hint-y = root.absolute-position.y;
                 App.hint-open = true;
@@ -592,9 +593,85 @@ export component ExplicitMark inherits Rectangle {
             }
         }
         clicked => {
+            App.hint-text = "Возрастное ограничение 18+";
             App.hint-x = root.absolute-position.x + root.width / 2;
             App.hint-y = root.absolute-position.y;
             App.hint-open = true;
+        }
+    }
+}
+
+// Замок приватного плейлиста (BetterInfo): его видит только владелец.
+export component PrivateMark inherits Rectangle {
+    in property <brush> ink: Theme.controls-color-primary-text-enabled;
+    in property <length> size: 18px;
+    width: size;
+    height: size;
+    Rectangle {
+        x: 3px;
+        y: 8px;
+        width: root.size - 6px;
+        height: root.size - 9px;
+        border-radius: 2px;
+        background: root.ink;
+    }
+    Path {
+        x: 5px;
+        y: 2px;
+        width: root.size - 10px;
+        height: 8px;
+        viewbox-width: 10;
+        viewbox-height: 8;
+        commands: "M1 8 V5 A4 4 0 0 1 9 5 V8";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        changed has-hover => {
+            if self.has-hover {
+                App.hint-text = "Этот плейлист можете слушать только вы";
+                App.hint-x = root.absolute-position.x + root.width / 2;
+                App.hint-y = root.absolute-position.y;
+                App.hint-open = true;
+            } else {
+                App.hint-open = false;
+            }
+        }
+        clicked => {
+            App.hint-text = "Этот плейлист можете слушать только вы";
+            App.hint-x = root.absolute-position.x + root.width / 2;
+            App.hint-y = root.absolute-position.y;
+            App.hint-open = true;
+        }
+    }
+}
+
+// Метка ИИ-исполнителя (BetterInfo / iimuzyka.top).
+export component AiBadge inherits Rectangle {
+    height: 22px;
+    width: inner.preferred-width + 16px;
+    border-radius: 11px;
+    background: Theme.controls-color-secondary-default-enabled;
+    inner := HorizontalLayout {
+        x: 8px;
+        spacing: 4px;
+        alignment: center;
+        Image {
+            y: 4px;
+            width: 14px;
+            height: 14px;
+            source: Icons.m-code;
+            colorize: Theme.controls-color-primary-text-enabled-variant;
+            image-fit: contain;
+        }
+        Text {
+            text: "Сгенерировано ИИ";
+            vertical-alignment: center;
+            font-size: Theme.font-size-label-s;
+            font-weight: 500;
+            color: Theme.controls-color-primary-text-enabled-variant;
         }
     }
 }

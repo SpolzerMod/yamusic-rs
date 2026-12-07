@@ -28,6 +28,12 @@ export component TrackRow inherits TouchArea {
     in property <bool> show-best;
     property <bool> has-best-mark: root.show-best && item.best;
     property <length> text-end: like.x - (root.has-best-mark ? 40px : 0px);
+    // BetterInfo: номер строки в плейлисте перед обложкой.
+    in property <bool> show-index;
+    property <length> lead: root.show-index ? 40px : 0px;
+    // BetterInfo: дата добавления справа на второй строке, не поверх исполнителей.
+    property <length> added-width: item.added == "" ? 0px : 128px;
+    property <length> added-gap: item.added == "" ? 0px : 8px;
     // Свой плейлист: при наведении корзина левее лайка.
     in property <bool> removable;
     // Выпуск на странице своего подкаста: название открывает карточку выпуска, как ссылка
@@ -49,8 +55,20 @@ export component TrackRow inherits TouchArea {
         border-radius: Theme.radius-size-s;
         background: root.background.transparentize(1 - root.emphasis);
     }
-    Cover {
+    if root.show-index: Text {
         x: 8px;
+        y: 18px;
+        width: 32px;
+        height: 20px;
+        text: "" + (root.index + 1);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-size: Theme.font-size-label-m;
+        font-weight: 500;
+        color: Theme.controls-color-primary-text-enabled;
+    }
+    Cover {
+        x: 8px + lead;
         y: 8px;
         width: 40px;
         height: 40px;
@@ -83,7 +101,7 @@ export component TrackRow inherits TouchArea {
         }
     }
     HorizontalLayout {
-        x: 60px;
+        x: 60px + lead;
         y: 9px;
         height: 16px;
         width: text-end - self.x - 8px;
@@ -127,9 +145,9 @@ export component TrackRow inherits TouchArea {
     }
     // Дата выпуска (`PodcastMeta`): «Сегодня» и «Вчера» цветом `primary-default` (`soonDate`).
     if item.date != "": Label {
-        x: 60px;
+        x: 60px + lead;
         y: 30px;
-        width: min(self.preferred-width, text-end - self.x - 8px);
+        width: min(self.preferred-width, text-end - self.x - 8px - added-width - added-gap);
         text: item.date;
         overflow: elide;
         font-size: Theme.font-size-label-m;
@@ -138,9 +156,9 @@ export component TrackRow inherits TouchArea {
         clicked => { root.play(); }
     }
     if item.date == "" && (item.artist-names.length == 0 || root.block == ""): Label {
-        x: 60px;
+        x: 60px + lead;
         y: 30px;
-        width: min(self.preferred-width, text-end - self.x - 8px);
+        width: min(self.preferred-width, text-end - self.x - 8px - added-width - added-gap);
         text: item.artists;
         overflow: elide;
         font-size: Theme.font-size-label-m;
@@ -149,12 +167,26 @@ export component TrackRow inherits TouchArea {
         clicked => { root.play(); }
     }
     if item.date == "" && item.artist-names.length > 0 && root.block != "": ArtistLinks {
-        x: 60px;
+        x: 60px + lead;
         y: 29px;
         height: 18px;
-        width: min(self.content-width, text-end - self.x - 8px);
+        width: min(self.content-width, text-end - self.x - 8px - added-width - added-gap);
         names: item.artist-names;
         clicked(i) => { App.row-open-artist(root.block, root.index, i); }
+    }
+    // Дата добавления в плейлист (BetterInfo) — справа на второй строке.
+    if item.added != "": Label {
+        x: text-end - added-width;
+        y: 30px;
+        width: added-width;
+        height: 16px;
+        text: item.added;
+        horizontal-alignment: right;
+        overflow: elide;
+        font-size: Theme.font-size-label-m;
+        font-weight: 400;
+        color: Theme.controls-color-primary-text-enabled;
+        clicked => { root.play(); }
     }
     if root.has-best-mark: Best { x: like.x - 40px; y: 8px; }
     like := Rectangle {

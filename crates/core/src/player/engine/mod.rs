@@ -333,7 +333,7 @@ impl Engine {
 
     pub(super) fn handle(&mut self, msg: Msg) {
         match msg {
-            Msg::Cmd(c) => self.cmd(c),
+            Msg::Cmd(c) => self.cmd(*c),
             Msg::Seek { seconds, track_generation, request } => {
                 if self.gen == track_generation && self.sh().seek_request == request {
                     self.cmd(Cmd::Seek(seconds));

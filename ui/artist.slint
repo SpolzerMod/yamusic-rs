@@ -1,7 +1,7 @@
 // Страница исполнителя.
 
 import { Theme } from "theme.slint";
-import { Icons, Icon, Cover, Shimmer, NavArrows, ScrollBar, Label } from "widgets.slint";
+import { Icons, Icon, Cover, Shimmer, NavArrows, ScrollBar, AiBadge, Label } from "widgets.slint";
 import { T, App } from "state.slint";
 import { TrackRow, BlockHeader } from "rows.slint";
 import { Shelf } from "shelf.slint";
@@ -12,14 +12,14 @@ component PillAction inherits Rectangle {
     in property <bool> primary;
     callback clicked;
     height: 40px;
-    width: text == "" ? 40px : 117px;
+    width: text == "" ? 40px : max(117px, inner.preferred-width + 24px);
     border-radius: 20px;
     background: primary
         ? (ta.has-hover ? Theme.controls-color-primary-default-hovered : Theme.controls-color-primary-default-enabled)
         : (ta.has-hover ? Theme.controls-color-secondary-default-hovered : Theme.controls-color-secondary-default-enabled);
     animate background { duration: App.motion ? Theme.duration-transition : 0ms; }
     property <brush> ink: primary ? Theme.controls-color-primary-on-default-enabled : Theme.controls-color-secondary-on-default-enabled;
-    HorizontalLayout {
+    inner := HorizontalLayout {
         alignment: center;
         spacing: 4px;
         Icon { y: 10px; source: icon; size: 20px; colorize: ink; }
@@ -68,13 +68,20 @@ export component ArtistPage inherits Rectangle {
             visible: !App.ar-loading;
             TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { App.open-cover("artist"); } }
         }
-        Label {
+        HorizontalLayout {
             x: text-x;
             y: 85px;
-            text: T.t("Исполнитель");
-            font-size: Theme.font-size-label-m;
-            font-weight: 500;
-            color: Theme.controls-color-primary-text-enabled;
+            height: 22px;
+            spacing: 8px;
+            alignment: start;
+            Label {
+                text: T.t("Исполнитель");
+                vertical-alignment: center;
+                font-size: Theme.font-size-label-m;
+                font-weight: 500;
+                color: Theme.controls-color-primary-text-enabled;
+            }
+            if App.ar-ai: AiBadge { }
         }
         Label {
             x: text-x;
@@ -89,20 +96,34 @@ export component ArtistPage inherits Rectangle {
             font-weight: 700;
             color: Theme.controls-color-primary-text-enabled-variant;
         }
-        if App.ar-listeners != "": Rectangle {
+        if App.ar-listeners != "" || App.ar-delta != "": HorizontalLayout {
             x: text-x;
             y: 162px;
-            width: lst.preferred-width + 32px;
             height: 28px;
-            border-radius: 14px;
-            background: Theme.controls-color-secondary-default-enabled;
-            Icon { x: 4px; source: Icons.users; size: 18px; colorize: Theme.controls-color-primary-text-enabled-variant; }
-            lst := Label {
-                x: 26px;
-                text: App.ar-listeners;
+            spacing: 12px;
+            alignment: start;
+            if App.ar-listeners != "": Rectangle {
+                width: lst.preferred-width + 32px;
+                height: 28px;
+                border-radius: 14px;
+                background: Theme.controls-color-secondary-default-enabled;
+                Icon { x: 4px; source: Icons.users; size: 18px; colorize: Theme.controls-color-primary-text-enabled-variant; }
+                lst := Label {
+                    x: 26px;
+                    text: App.ar-listeners;
+                    font-size: Theme.font-size-label-m;
+                    font-weight: 500;
+                    color: Theme.controls-color-primary-text-enabled-variant;
+                }
+            }
+            // BetterInfo: изменение слушателей за 28 дней.
+            if App.ar-delta != "": Label {
+                text: App.ar-delta;
+                opacity: 0.75;
+                vertical-alignment: center;
                 font-size: Theme.font-size-label-m;
                 font-weight: 500;
-                color: Theme.controls-color-primary-text-enabled-variant;
+                color: App.ar-delta-positive ? #4fca64 : #f84d33;
             }
         }
         HorizontalLayout {
@@ -112,7 +133,7 @@ export component ArtistPage inherits Rectangle {
             spacing: 12px;
             PillAction { primary: true; icon: App.ar-source && App.playing ? Icons.pause-small : Icons.play-small; text: T.t("Слушать"); clicked => { App.artist-play(); } }
             PillAction { icon: Icons.trailer-small; text: T.t("Трейлер"); clicked => { App.artist-trailer(); } }
-            PillAction { icon: App.ar-liked ? Icons.liked-small : Icons.like-small; clicked => { App.artist-like(); } }
+            PillAction { icon: App.ar-liked ? Icons.liked-small : Icons.like-small; text: App.ar-likes; clicked => { App.artist-like(); } }
             PillAction { icon: App.ar-pinned ? Icons.pin-filled-small : Icons.pin-small; clicked => { App.artist-pin(); } }
             PillAction { icon: Icons.more-small; clicked => { App.open-card("artist-more", 0); } }
         }
@@ -123,6 +144,30 @@ export component ArtistPage inherits Rectangle {
             width: parent.width - 2 * pad;
             padding-bottom: 40px;
             alignment: start;
+
+            // BetterInfo: описание и факты из brief-info — до блоков.
+            if App.ar-description != "" || App.ar-facts != "": VerticalLayout {
+                width: parent.width;
+                padding-bottom: 24px;
+                spacing: 8px;
+                alignment: start;
+                if App.ar-description != "": Label {
+                    width: parent.width * 0.7;
+                    text: App.ar-description;
+                    wrap: word-wrap;
+                    font-size: Theme.font-size-label-m;
+                    font-weight: 500;
+                    color: Theme.controls-color-primary-text-enabled-variant;
+                }
+                if App.ar-facts != "": Label {
+                    width: parent.width * 0.7;
+                    text: App.ar-facts;
+                    wrap: word-wrap;
+                    font-size: Theme.font-size-label-m;
+                    font-weight: 500;
+                    color: Theme.controls-color-primary-text-enabled;
+                }
+            }
 
             // Популярные треки и справа «Новый релиз», если он есть.
             if App.ar-popular.length > 0: Rectangle {

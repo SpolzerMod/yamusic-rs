@@ -617,6 +617,13 @@ export component SettingsPage inherits Rectangle {
                 }
             }
             SettingItem {
+                title: "Метка ИИ-исполнителей (BetterInfo)";
+                desc: "Проверять артистов через iimuzyka.top и показывать значок «Сгенерировано ИИ»";
+                toggle: true;
+                on: App.betterinfo-ai;
+                clicked => { App.setting("betterinfo-ai"); }
+            }
+            SettingItem {
                 title: App.linux ? T.t("Запускать вместе с системой") : T.t("Запускать вместе с Windows");
                 desc: App.linux ? T.t("Приложение откроется при входе в систему") : T.t("Приложение откроется в трее, без окна");
                 toggle: true;
