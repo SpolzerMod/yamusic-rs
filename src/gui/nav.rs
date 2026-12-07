@@ -7,7 +7,7 @@ use yamusic_core::data::net_store::Data;
 
 use crate::platform::sys;
 
-use super::{scroll_memory, with_ctx, App, Ctx, Page, Theme};
+use super::{scroll_memory, with_ctx, App, Classic, Ctx, Page, Theme};
 use super::pages::search::SEARCH_TRACK_KIND;
 
 impl Ctx {
@@ -40,6 +40,14 @@ impl Ctx {
             st.nav.forward.clear();
         }
         if moved {
+            app.set_track_card_open(false);
+            app.set_track_about_open(false);
+            app.set_eq_open(false);
+            app.set_wave_settings_open(false);
+            let classic = ui.global::<Classic>();
+            classic.set_combo_open(false);
+            classic.set_volume_open(false);
+            app.set_tip(SharedString::new());
             scroll_memory::show(&app, back);
         }
         if page != Page::List {
@@ -239,8 +247,14 @@ impl Ctx {
     }
 
     pub(super) fn go_back(self: &Rc<Self>) {
+        let ui = self.ui();
+        let classic = ui.global::<Classic>();
+        if ui.global::<App>().get_classic() && classic.get_page_open() {
+            classic.invoke_close_pages();
+            return;
+        }
         let Some((prev, spot)) = self.st.borrow_mut().nav.history.pop() else { return };
-        let cur = (self.here(), scroll_memory::take(&self.ui().global::<App>()));
+        let cur = (self.here(), scroll_memory::take(&ui.global::<App>()));
         self.st.borrow_mut().nav.forward.push(cur);
         self.open_page(prev.0, prev.1, false, Some(spot));
     }

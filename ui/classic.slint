@@ -633,13 +633,7 @@ export component ClassicShell inherits Rectangle {
             }
             back-ta := TouchArea {
                 mouse-cursor: MouseCursor.pointer;
-                clicked => {
-                    if Classic.page-open {
-                        Classic.close-pages();
-                    } else {
-                        App.go-back();
-                    }
-                }
+                clicked => { App.go-back(); }
             }
         }
         if !compact: Text {
