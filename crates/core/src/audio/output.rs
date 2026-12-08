@@ -48,34 +48,11 @@ impl Tap {
     }
 }
 
-/// Сэмпл в диапазон, который устройство не наказывает снижением громкости.
-///
-/// На Android выход — i16, а перевод f32→i16 у dasp это `s * 32768` без насыщения:
-/// ровно 1.0 становится −32768. Тот же пик в float-микшере телефона включает его
-/// лимитер, и после удара барабана вся громкость на долю секунды проседает.
-/// Мастер как раз упирается в 0 дБ, а sinc на пересчёте 44,1→48 кГц вылезает ещё выше.
-fn playback(sample: f32) -> f32 {
-    #[cfg(target_os = "android")]
-    {
-        return fit_device(sample);
-    }
-    #[cfg(not(target_os = "android"))]
-    sample
-}
-
-/// ±1 не трогаем снизу (в i16 это −32768, оно помещается), сверху останавливаемся
-/// на 32767/32768: следующее значение уже не влезает в i16.
-#[cfg(any(target_os = "android", test))]
-fn fit_device(sample: f32) -> f32 {
-    let sample = if sample.is_finite() { sample } else { 0.0 };
-    sample.clamp(-1.0, 32_767.0 / 32_768.0)
-}
-
 /// Заполнить буфер звуковой карты из микшера. Пока отвод слушают, последние `TAP_LEN` кадров
 /// буфера (среднее по каналам, как сводит в моно анализатор) уходят в [`TAP`].
 fn fill<T: SizedSample + FromSample<f32>>(data: &mut [T], mixer: &mut DynamicMixer<f32>, channels: usize) {
     if !TAP.on.load(Ordering::Relaxed) {
-        data.iter_mut().for_each(|d| *d = T::from_sample(playback(mixer.next().unwrap_or(0.0))));
+        data.iter_mut().for_each(|d| *d = T::from_sample(mixer.next().unwrap_or(0.0)));
         return;
     }
     let from = (data.len() / channels).saturating_sub(TAP_LEN);
@@ -83,7 +60,7 @@ fn fill<T: SizedSample + FromSample<f32>>(data: &mut [T], mixer: &mut DynamicMix
     for (i, frame) in data.chunks_mut(channels).enumerate() {
         let mut sum = 0.0;
         for d in frame {
-            let s = playback(mixer.next().unwrap_or(0.0));
+            let s = mixer.next().unwrap_or(0.0);
             sum += s;
             *d = T::from_sample(s);
         }
@@ -290,15 +267,4 @@ fn device_rate_is_stereo_i16_not_the_cd_rate_cpal_would_pick() {
 
     let only_cd = [rate(2, 44_100, SampleFormat::F32)];
     assert!(pick_output_config(only_cd, 48_000).is_none());
-}
-
-#[cfg(test)]
-#[test]
-fn device_samples_stay_inside_i16_without_wrapping_a_full_scale_peak() {
-    assert_eq!(fit_device(0.25), 0.25);
-    assert_eq!(fit_device(-1.0), -1.0);
-    assert!(fit_device(1.0) < 1.0);
-    assert_eq!((fit_device(1.0) * 32_768.0) as i16, 32_767);
-    assert_eq!((fit_device(4.0) * 32_768.0) as i16, 32_767);
-    assert_eq!(fit_device(f32::NAN), 0.0);
 }
