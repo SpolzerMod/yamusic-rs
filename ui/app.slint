@@ -249,7 +249,7 @@ export component AppWindow inherits Window {
     }
     if App.classic: ClassicSearchBar {
         x: classic-pane;
-        y: 32px;
+        y: Classic.hdr;
         width: parent.width - self.x;
         over: classic-over && !App.fullscreen && !App.suggest-open;
     }
