@@ -354,7 +354,7 @@ component LyricRow inherits Rectangle {
         transform-scale: 1 + root.grow * 0.2;
         label := Label {
             // Масштабируем кэш снаружи, чтобы промежуточные размеры не создавали новые глифы.
-            cache-rendering-hint: App.motion;
+            cache-rendering-hint: App.motion && root.grow > 0 && root.grow < 1;
             width: parent.width;
             text: root.text;
             wrap: word-wrap;
