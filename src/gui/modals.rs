@@ -195,6 +195,7 @@ impl Ctx {
                 st.cfg.save();
             }
             ui.global::<Theme>().set_dark(self.page_dark(app.get_page()));
+            super::shell::sync_titlebar(&ui);
             return;
         }
         if id == "explicit" {
@@ -243,6 +244,14 @@ impl Ctx {
                 super::shell::rescale(&ui, true);
                 let mut st = self.st.borrow_mut();
                 st.cfg.skin = if classic { "classic" } else { "modern" }.to_string();
+                st.cfg.save();
+            }
+            "system-frame" => {
+                let on = !app.get_system_frame();
+                app.set_system_frame(on);
+                super::shell::sync_decorations(&ui);
+                let mut st = self.st.borrow_mut();
+                st.cfg.system_frame = on;
                 st.cfg.save();
             }
             "less-ai" => {

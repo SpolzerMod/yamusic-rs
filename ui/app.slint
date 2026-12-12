@@ -87,7 +87,10 @@ component ResizeEdge inherits TouchArea {
 
 export component AppWindow inherits Window {
     title: App.app-name;
-    no-frame: true;
+    // Своя рамка по умолчанию. «Системная рамка» — оформление KDE (и другого окружения)
+    // или стандартное окно Windows. В мини-плеере рамка всегда своя.
+    property <bool> own-frame: !App.system-frame || App.mini;
+    no-frame: own-frame;
     always-on-top: App.mini;
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -246,7 +249,7 @@ export component AppWindow inherits Window {
     }
     if App.classic: ClassicSearchBar {
         x: classic-pane;
-        y: 32px;
+        y: Classic.hdr;
         width: parent.width - self.x;
         over: classic-over && !App.fullscreen && !App.suggest-open;
     }
@@ -470,7 +473,7 @@ export component AppWindow inherits Window {
     }
 
     // Перетаскивание окна за полосу заголовка.
-    TouchArea {
+    if own-frame: TouchArea {
         x: App.classic && (App.can-back || App.fullscreen || Classic.page-open) ? Classic.pane-compact : App.fullscreen || App.classic ? 0px : content.x;
         y: 0;
         width: parent.width - self.x - 4 * 46px;
@@ -487,7 +490,7 @@ export component AppWindow inherits Window {
         double-clicked => { App.toggle-maximize(); }
     }
 
-    HorizontalLayout {
+    if own-frame: HorizontalLayout {
         x: parent.width - (App.classic ? 3 : 4) * 46px;
         y: 0;
         height: 32px;
@@ -496,14 +499,20 @@ export component AppWindow inherits Window {
         CaptionButton { kind: 1; over: classic-over; maximized: App.maximized; clicked => { App.toggle-maximize(); } }
         CaptionButton { kind: 2; over: classic-over; clicked => { App.close(); } }
     }
+    if !own-frame && !App.classic: CaptionButton {
+        x: parent.width - 46px;
+        y: 0;
+        kind: 3;
+        clicked => { App.toggle-mini(); }
+    }
 
-    if !App.maximized: ResizeEdge { dir: 0; x: 8px; y: 0; width: parent.width - 16px - 4 * 46px; height: 4px; }
-    if !App.maximized: ResizeEdge { dir: 4; x: 8px; y: parent.height - 4px; width: parent.width - 16px; height: 4px; }
-    if !App.maximized: ResizeEdge { dir: 6; x: 0; y: 8px; width: 4px; height: parent.height - 16px; }
-    if !App.maximized: ResizeEdge { dir: 2; x: parent.width - 4px; y: 32px; width: 4px; height: parent.height - 40px; }
-    if !App.maximized: ResizeEdge { dir: 7; x: 0; y: 0; width: 8px; height: 8px; }
-    if !App.maximized: ResizeEdge { dir: 5; x: 0; y: parent.height - 8px; width: 8px; height: 8px; }
-    if !App.maximized: ResizeEdge { dir: 3; x: parent.width - 8px; y: parent.height - 8px; width: 8px; height: 8px; }
+    if own-frame && !App.maximized: ResizeEdge { dir: 0; x: 8px; y: 0; width: parent.width - 16px - 4 * 46px; height: 4px; }
+    if own-frame && !App.maximized: ResizeEdge { dir: 4; x: 8px; y: parent.height - 4px; width: parent.width - 16px; height: 4px; }
+    if own-frame && !App.maximized: ResizeEdge { dir: 6; x: 0; y: 8px; width: 4px; height: parent.height - 16px; }
+    if own-frame && !App.maximized: ResizeEdge { dir: 2; x: parent.width - 4px; y: 32px; width: 4px; height: parent.height - 40px; }
+    if own-frame && !App.maximized: ResizeEdge { dir: 7; x: 0; y: 0; width: 8px; height: 8px; }
+    if own-frame && !App.maximized: ResizeEdge { dir: 5; x: 0; y: parent.height - 8px; width: 8px; height: 8px; }
+    if own-frame && !App.maximized: ResizeEdge { dir: 3; x: parent.width - 8px; y: parent.height - 8px; width: 8px; height: 8px; }
 
     // Уведомление, как BaseNotification: полупрозрачная плашка, обложка 40 и текст.
     // Въезд и уход — переход Slide из react-toastify (`Toastify--animate` 0,7 с, кривая ease):

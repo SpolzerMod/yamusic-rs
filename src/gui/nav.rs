@@ -66,6 +66,7 @@ impl Ctx {
         app.set_can_back(!self.st.borrow().nav.history.is_empty());
         app.set_can_forward(!self.st.borrow().nav.forward.is_empty());
         ui.global::<Theme>().set_dark(self.page_dark(page));
+        super::shell::sync_titlebar(&ui);
         match page {
             Page::List => {
                 if let Some(k) = key {

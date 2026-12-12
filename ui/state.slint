@@ -458,6 +458,8 @@ export global App {
     in property <bool> hide-nav-nonmusic;
     // Классический интерфейс — как приложение Яндекс Музыки из Microsoft Store.
     in property <bool> classic;
+    // Рамка окружения вместо своей. Выключено — кнопки окна рисует приложение.
+    in property <bool> system-frame;
     pure callback blurred(image) -> image;
     // Верх каждого ряда сетки и последним числом низ: `kind`, колонки, ширина карточки, число карточек.
     pure callback grid-rows(string, int, float, int) -> [length];
