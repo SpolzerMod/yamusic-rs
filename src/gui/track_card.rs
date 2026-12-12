@@ -38,6 +38,8 @@ impl Ctx {
         let sub = album.as_ref().map(|(_, n)| tracks_word(*n as u64)).unwrap_or_default();
         app.set_track_card_album(if t.album_id.is_some() { t.album_title.clone() } else { String::new() }.into());
         app.set_track_card_album_sub(sub.into());
+        // Трек запоминается до запроса обложки: при попадании в кэш колбэк вызывается сразу.
+        TC.with(|c| *c.borrow_mut() = (Some(t.clone()), Vec::new()));
         if let Some(uri) = album.and_then(|(a, _)| a.cover).or_else(|| t.cover.clone()) {
             let size = self.size_for(56.0);
             let weak = self.ui.clone();
@@ -51,7 +53,6 @@ impl Ctx {
             });
         }
         app.set_track_card_open(true);
-        TC.with(|c| *c.borrow_mut() = (Some(t.clone()), Vec::new()));
         let api = net.api.clone();
         std::thread::spawn(move || {
             let (lyrics, similar) = std::thread::scope(|s| {

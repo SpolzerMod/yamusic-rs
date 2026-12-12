@@ -40,8 +40,12 @@ impl Ctx {
         d.set_lyrics_width(0.0);
         d.set_lyrics_cover(Image::default());
         let size = self.size_for(74.0);
-        if let Some(url) = t.cover_url(size) {
-            let (weak, id) = (self.ui.clone(), t.id.clone());
+        let url = t.cover_url(size);
+        let id = t.id.clone();
+        // Трек запоминается до запроса обложки: при попадании в кэш колбэк вызывается сразу.
+        LYRICS.set(Some(t));
+        if let Some(url) = url {
+            let weak = self.ui.clone();
             self.images.get(&url, size, move |img| {
                 let shown = LYRICS.with_borrow(|l| l.as_ref().is_some_and(|t| t.id == id));
                 if let Some(ui) = weak.upgrade().filter(|_| shown) {
@@ -49,7 +53,6 @@ impl Ctx {
                 }
             });
         }
-        LYRICS.set(Some(t));
         d.set_lyrics_open(true);
         self.show_lyrics();
     }
