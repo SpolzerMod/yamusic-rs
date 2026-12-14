@@ -4,7 +4,9 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
-use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+use windows_sys::Win32::Graphics::Dwm::{
+    DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+};
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentProcess, GetCurrentThreadId, SetProcessWorkingSetSize};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
@@ -265,6 +267,23 @@ fn round_corners(hwnd: isize) {
             DWMWA_WINDOW_CORNER_PREFERENCE as u32,
             &pref as *const _ as *const c_void,
             std::mem::size_of_val(&pref) as u32,
+        );
+    }
+}
+
+/// Тёмный системный заголовок окна на Windows 10 и 11.
+pub fn set_dark_titlebar(w: &slint::Window, dark: bool) {
+    let hwnd = handle(w);
+    if hwnd == 0 {
+        return;
+    }
+    let on: i32 = i32::from(dark);
+    unsafe {
+        DwmSetWindowAttribute(
+            h(hwnd),
+            DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+            &on as *const _ as *const c_void,
+            std::mem::size_of_val(&on) as u32,
         );
     }
 }

@@ -81,6 +81,8 @@ pub struct Shared {
     pub source: Source,
     pub upcoming: Vec<Track>,
     pub playing: bool,
+    /// Пауза по воле слушателя, а не ожидание следующего трека.
+    pub paused: bool,
     pub likes_revision: i32,
     /// Текущий трек в «Не нравится».
     pub disliked: bool,

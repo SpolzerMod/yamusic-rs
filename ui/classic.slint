@@ -195,13 +195,13 @@ export component ClassicPlayer inherits Rectangle {
         }
         property <length> limit: max(0px, self.width - root.text-x - 16px - 154px);
         property <length> artists-w: App.artist-list.length > 0 ? artists-links.content-width : artists-plain.preferred-width;
-        property <length> text-w: min(limit, max(title.preferred-width + (App.track-version != "" ? version.preferred-width : 0px), artists-w));
+        property <length> text-w: min(limit, max(title.preferred-width, artists-w));
         title := ClassicLabel {
             x: root.text-x;
             y: 4px;
             width: min(self.preferred-width, parent.limit);
             height: 20px;
-            text: App.title;
+            text: App.title + (App.track-version != "" ? " (" + App.track-version + ")" : "");
             overflow: elide;
             font-family: Classic.font;
             font-size: 14px;
@@ -211,19 +211,6 @@ export component ClassicPlayer inherits Rectangle {
                 if root.big { App.fullscreen = false; }
                 App.open-current-album();
             }
-        }
-        version := ClassicLabel {
-            visible: App.track-version != "";
-            x: root.text-x + title.width;
-            y: 4px;
-            width: max(0px, min(self.preferred-width, parent.limit - title.width));
-            height: 20px;
-            text: " " + App.track-version;
-            overflow: elide;
-            font-family: Classic.font;
-            font-size: 14px;
-            font-weight: 600;
-            color: Classic.gray;
         }
         artists-links := ArtistLinks {
             visible: App.artist-list.length > 0;
@@ -613,7 +600,7 @@ export component ClassicShell inherits Rectangle {
         clip: true;
 
         // Строка заголовка: значок 20 или «Назад» в колонке 48 и название 12.
-        if !root.back: Image {
+        if !root.back && Classic.hdr > 0: Image {
             x: 14px;
             y: 6px;
             width: 20px;
@@ -622,9 +609,9 @@ export component ClassicShell inherits Rectangle {
         }
         if root.back: Rectangle {
             x: 0;
-            y: 0;
+            y: Classic.hdr > 0 ? 0px : 48px;
             width: Classic.pane-compact;
-            height: 32px;
+            height: Classic.hdr > 0 ? 32px : 40px;
             background: back-ta.has-hover ? Classic.pane-hover : transparent;
             Icon {
                 size: 12px;
@@ -633,16 +620,10 @@ export component ClassicShell inherits Rectangle {
             }
             back-ta := TouchArea {
                 mouse-cursor: MouseCursor.pointer;
-                clicked => {
-                    if Classic.page-open {
-                        Classic.close-pages();
-                    } else {
-                        App.go-back();
-                    }
-                }
+                clicked => { App.go-back(); }
             }
         }
-        if !compact: Text {
+        if !compact && Classic.hdr > 0: Text {
             x: 60px;
             y: 0;
             height: 32px;
@@ -656,7 +637,7 @@ export component ClassicShell inherits Rectangle {
         // Гамбургер: три черты 20×1.
         Rectangle {
             x: 0;
-            y: 32px;
+            y: Classic.hdr;
             width: 48px;
             height: 48px;
             background: burger-ta.has-hover ? Classic.pane-hover : transparent;
@@ -675,7 +656,7 @@ export component ClassicShell inherits Rectangle {
 
         VerticalLayout {
             x: 0;
-            y: 92px;
+            y: Classic.hdr > 0 ? 92px : root.back ? 96px : 60px;
             width: parent.width;
             alignment: start;
             if !App.hide-nav-trends: NavItem {

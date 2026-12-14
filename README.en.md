@@ -145,6 +145,7 @@ the notification. New versions show up in the profile, the APK installs over the
 | **Windows 10** x64 | Works, not tested regularly. Window corners are square. |
 | **Linux** x86_64 and ARM64 | glibc 2.35+: Ubuntu 22.04+, Debian 12+, Mint 21+, Fedora, openSUSE, Arch. Wayland and X11. |
 | **Android** 8+ | 64-bit ARM. |
+| Aurora OS | Unofficial build by [danilvoe](https://github.com/danilvoe/yamusic-rs/releases), not tested by us. |
 | Windows on ARM | Should work through x64 emulation, not tested. |
 | Windows 7 and 8.1 | Not supported: current Rust doesn't build for them. |
 | macOS | Not planned. |

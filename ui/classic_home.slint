@@ -569,6 +569,43 @@ component TracksBlock inherits VerticalLayout {
     }
 }
 
+// Группа «Жанров», «Настроений» или «Занятий»: заголовок и строки-ссылки на метатеги.
+component TagsBlock inherits VerticalLayout {
+    in property <LBlock> block;
+    in property <int> index;
+    padding-top: index == 0 ? 16px : 0;
+    padding-bottom: 26px;
+    if block.title != "": Rectangle {
+        height: 53px;
+        ClassicLabel {
+            x: 0;
+            y: 0;
+            height: 48px;
+            text: block.title;
+            vertical-alignment: center;
+            font-family: Classic.font;
+            font-size: 20px;
+            font-weight: 700;
+            color: Classic.fg;
+        }
+    }
+    for c[i] in block.cards: Rectangle {
+        height: 40px;
+        background: ta.has-hover ? Classic.row-hover : transparent;
+        ClassicLabel {
+            x: 0;
+            width: parent.width;
+            text: c.title;
+            vertical-alignment: center;
+            overflow: elide;
+            font-family: Classic.font;
+            font-size: 17px;
+            color: Classic.fg;
+        }
+        ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { App.landing-open(root.index, i); } }
+    }
+}
+
 component FeedBlock inherits VerticalLayout {
     in property <LBlock> block;
     in property <int> index;
@@ -585,6 +622,7 @@ component FeedBlock inherits VerticalLayout {
     property <bool> tracks: k == "SMART_OPEN_PLAYLIST" || k == "OPEN_PLAYLIST" || k == "NON_MUSIC_OPEN_PLAYLIST" || k == "CHART_TRACKS";
     if cards: CardsBlock { block: root.block; index: root.index; cols: root.cols; near: root.near; hot: root.hot; }
     if k == "CLASSIC_MIXES": MixesBlock { block: root.block; index: root.index; cols: root.cols; near: root.near; hot: root.hot; }
+    if k == "CLASSIC_TAGS": TagsBlock { block: root.block; index: root.index; }
     if k == "EDITORIAL_PROMOTIONS": PromoBlock { block: root.block; index: root.index; near: root.near; hot: root.hot; }
     if tracks: TracksBlock { block: root.block; index: root.index; near: root.near; }
     if k == "TABS": HorizontalLayout {
@@ -604,7 +642,7 @@ component FeedBlock inherits VerticalLayout {
         }
     }
     // Блоки новее 4.54 остаются современными.
-    if !cards && !tracks && k != "EDITORIAL_PROMOTIONS" && k != "CLASSIC_MIXES" && k != "TABS": BlockView {
+    if !cards && !tracks && k != "EDITORIAL_PROMOTIONS" && k != "CLASSIC_MIXES" && k != "CLASSIC_TAGS" && k != "TABS": BlockView {
         block: root.block;
         index: root.index;
         pointer-in: root.hot;

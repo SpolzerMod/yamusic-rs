@@ -195,6 +195,7 @@ impl Ctx {
                 st.cfg.save();
             }
             ui.global::<Theme>().set_dark(self.page_dark(app.get_page()));
+            super::shell::sync_titlebar(&ui);
             return;
         }
         if id == "explicit" {

@@ -109,6 +109,17 @@ pub(super) fn sync_decorations(ui: &AppWindow) {
     let app = ui.global::<App>();
     let on = app.get_system_frame() && !app.get_mini();
     ui.window().with_winit_window(|w| w.set_decorations(on));
+    sync_titlebar(ui);
+}
+
+/// Тёмный или светлый заголовок окна на Windows в тон теме приложения.
+pub(super) fn sync_titlebar(ui: &AppWindow) {
+    #[cfg(windows)]
+    if ui.global::<App>().get_system_frame() && !ui.global::<App>().get_mini() {
+        sys::set_dark_titlebar(ui.window(), ui.global::<Theme>().get_dark());
+    }
+    #[cfg(not(windows))]
+    let _ = ui;
 }
 
 #[cfg(windows)]
@@ -563,10 +574,16 @@ pub(super) fn set_icons(ui: &AppWindow, sprite: &Sprite) {
     icons.set_m_dislike(get("dislike_xxs"));
     icons.set_m_disliked(get("disliked_xxs"));
     icons.set_m_add_playlist(get("addToPlaylist_xxs"));
+    icons.set_m_add(get("add_xxs"));
     icons.set_m_lyrics(get("lyrics_xxs"));
     icons.set_m_queue(get("playQueue_xxs"));
     icons.set_m_share(get("share_xxs"));
     icons.set_m_pin(get("pin_xxs"));
+    icons.set_m_pin_filled(get("pin_filled_xxs"));
+    icons.set_m_repeat(get("repeat_xxs"));
+    icons.set_m_repeat_one(get("repeat_one_xxs"));
+    icons.set_m_sync_lyrics(get("syncLyrics_xxs"));
+    icons.set_m_settings(get("settings_xxs"));
     icons.set_m_unpin(get("unpin_xxs"));
     icons.set_m_link(get("link_xxs"));
     icons.set_m_code(get("code_xxs"));
@@ -750,6 +767,7 @@ pub(super) fn bind_window(ui: &AppWindow, places: &Rc<Places>, player: &Player) 
                 ww.set_max_inner_size(None::<LogicalSize<f64>>);
                 ww.set_min_inner_size(Some(LogicalSize::new(960.0, 640.0)));
             });
+            sync_titlebar(&ui);
             match pl.normal.take() {
                 Some((pos, size, max)) => {
                     w.set_size(if max { pl.restored.get().unwrap_or(size) } else { size });
@@ -958,6 +976,7 @@ pub(super) fn bind_window(ui: &AppWindow, places: &Rc<Places>, player: &Player) 
             c.st.borrow_mut().dark = dark;
             let ui = c.ui();
             ui.global::<Theme>().set_dark(c.page_dark(ui.global::<App>().get_page()));
+            sync_titlebar(&ui);
         })
     });
 

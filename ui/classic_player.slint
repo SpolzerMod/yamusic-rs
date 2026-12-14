@@ -94,7 +94,7 @@ export component ClassicBigPlayer inherits Rectangle {
             x: 0;
             y: 0;
             width: min(self.preferred-width, parent.width - 52px);
-            text: App.title + (App.track-version != "" ? " " + App.track-version : "");
+            text: App.title + (App.track-version != "" ? " (" + App.track-version + ")" : "");
             overflow: elide;
             font-family: Classic.font;
             font-size: 20px;
