@@ -120,6 +120,7 @@ impl Ctx {
         let started = self.st.borrow().started;
         app.set_has_track(started && s.track.is_some());
         app.set_playing(s.playing);
+        app.set_user_paused(s.paused);
         self.platform.update_taskbar(ui.window(), started && s.track.is_some(), s.playing);
         self.update_source(&s.source);
         app.set_likes_revision(s.likes_revision);

@@ -16,7 +16,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, Timer, VecModel};
 use slint::winit_030::winit;
 use winit::keyboard::{KeyCode, ModifiersState};
 
-use super::{with_ctx, App, Ctx, Page, ShortcutItem};
+use super::{with_ctx, App, Classic, Ctx, Page, ShortcutItem};
 
 /// Шаг громкости клавишами: `increase/decreaseExponentVolume(.05)`.
 const VOLUME_STEP: f64 = 0.05;
@@ -479,6 +479,8 @@ impl Ctx {
             app.set_about_open(false);
         } else if app.get_overview_open() {
             app.set_overview_open(false);
+        } else if app.get_classic() && ui.global::<Classic>().get_combo_open() {
+            ui.global::<Classic>().set_combo_open(false);
         } else if app.get_eq_open() {
             app.set_eq_open(false);
         } else if app.get_track_about_open() {
@@ -486,6 +488,8 @@ impl Ctx {
             app.set_track_about_open(false);
         } else if app.get_fullscreen() {
             return false;
+        } else if app.get_track_card_open() {
+            app.set_track_card_open(false);
         } else if app.get_cover_open() {
             app.set_cover_open(false);
         } else if app.get_wave_settings_open() && (app.get_classic() || app.get_page() == Page::Wave) {

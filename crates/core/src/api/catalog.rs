@@ -209,8 +209,9 @@ impl Api {
     /// Пост (`/post/ID`, FeedPromoPage оригинала): заголовок, описание и его плейлисты, альбомы или исполнители.
     pub fn promotion(&self, id: &str) -> Res<(String, String, Vec<Card>)> {
         let v = self.get_raw(&format!("/feed/promotions/{id}"))?;
-        let items = v.get(str_of(&v, "promotionType")).and_then(Value::as_array).cloned().unwrap_or_default();
-        let cards = items.iter().filter_map(promotion_card).collect();
+        let kind = str_of(&v, "promotionType");
+        let items = v.get(&kind).and_then(Value::as_array).cloned().unwrap_or_default();
+        let cards = items.iter().filter_map(|item| promotion_card(&kind, item)).collect();
         Ok((str_of(&v, "title"), str_of(&v, "description"), cards))
     }
 
@@ -408,14 +409,13 @@ impl Api {
 
 
 /// Карточка из списка поста: `{"playlist": …}`, `{"album": …}` или `{"artist": …}`.
-fn promotion_card(item: &Value) -> Option<Card> {
-    if let Some(p) = item.get("playlist") {
-        return Some(playlist_card(&parse_playlist(p)?));
+// Десктопному клиенту элементы приходят без обёртки `{"album": …}`, мобильному — с ней.
+fn promotion_card(kind: &str, item: &Value) -> Option<Card> {
+    match kind {
+        "playlists" => Some(playlist_card(&parse_playlist(item.get("playlist").unwrap_or(item))?)),
+        "albums" => Some(album_card(&parse_album(item.get("album").unwrap_or(item))?)),
+        _ => Some(artist_card(&parse_artist(item.get("artist").unwrap_or(item))?)),
     }
-    if let Some(a) = item.get("album") {
-        return Some(album_card(&parse_album(a)?));
-    }
-    Some(artist_card(&parse_artist(item.get("artist")?)?))
 }
 #[cfg(test)]
 mod tests {
@@ -433,5 +433,13 @@ mod tests {
         .unwrap();
         assert_eq!(tracks.len(), 1002);
         assert!(tracks.iter().enumerate().all(|(i, t)| t.id == (2000 - i).to_string()));
+    }
+
+    #[test]
+    fn promotion_items_with_and_without_wrapper() {
+        let album = serde_json::json!({"id": 45032928, "title": "HYPNOTIZE", "artists": [{"id": 8735506, "name": "Fobos Hailey"}]});
+        let flat = promotion_card("albums", &album).unwrap();
+        let wrapped = promotion_card("albums", &serde_json::json!({"album": album})).unwrap();
+        assert_eq!((flat.title.as_str(), wrapped.title.as_str()), ("HYPNOTIZE", "HYPNOTIZE"));
     }
 }

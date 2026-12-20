@@ -297,7 +297,7 @@ impl Ctx {
 
     /// Пункт меню волны: закрепить, «Нравится», «Поделиться». Тексты тостов — из словаря
     /// оригинала (`notifications-info.my-vibe-*`, `shared-vibe.link-successfully-copied`).
-    fn wave_menu_action(self: &Rc<Self>, action: &str) {
+    pub(in crate::gui) fn wave_menu_action(self: &Rc<Self>, action: &str) {
         let ui = self.ui();
         let app = ui.global::<App>();
         app.set_wave_menu_open(false);
@@ -309,7 +309,8 @@ impl Ctx {
         };
         let s = self.player.state();
         let Source::Seed { station, header, title } = &s.source else { return };
-        if !self.wave_likes() || !station_likable(station) {
+        // Закреп бывает и в меню «…» под волной, без эксперимента с лайками.
+        if key != "pin" && (!self.wave_likes() || !station_likable(station)) {
             return;
         }
         let Some(net) = self.st.borrow().net.clone() else { return };

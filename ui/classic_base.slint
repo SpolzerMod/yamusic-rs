@@ -47,8 +47,9 @@ export global Classic {
     out property <length> pane-wide: 252px;
     out property <length> pane-compact: 48px;
     out property <length> player-h: 58px;
-    // Строка заголовка 32 и строка поиска 48.
-    out property <length> top: 80px;
+    // Строка заголовка 32 (без системной рамки) и строка поиска 48.
+    out property <length> hdr: !App.system-frame || App.mini ? 32px : 0px;
+    out property <length> top: hdr + 48px;
     out property <length> page-pad: 32px;
     public pure function page-w(width: length) -> length {
         return min(1280px, width - 2 * page-pad);

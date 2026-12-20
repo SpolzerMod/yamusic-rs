@@ -146,6 +146,7 @@ Windows 11, Core i3-13100, 2560×1440 с масштабом 125%, окно 1280�
 | **Windows 10** x64 | Работает, регулярно не проверяется. Углы окна прямые. |
 | **Linux** x86_64 и ARM64 | glibc 2.35+: Ubuntu 22.04+, Debian 12+, Mint 21+, Fedora, openSUSE, Arch. Wayland и X11. |
 | **Android** 8+ | 64-битный ARM. |
+| Аврора ОС | Неофициальная сборка от [danilvoe](https://github.com/danilvoe/yamusic-rs/releases), мы её не проверяем. |
 | Windows на ARM | Должна работать через эмуляцию x64, не проверялась. |
 | Windows 7 и 8.1 | Не поддерживается: текущий Rust под них не собирает. |
 | macOS | Не планируется. |

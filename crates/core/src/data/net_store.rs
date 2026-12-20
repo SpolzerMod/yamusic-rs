@@ -167,6 +167,14 @@ fn fetch(api: &Api, uid: &str, key: &str) -> Res<Data> {
             }
             api.classic_landing(if arg == "classic-main" { MAIN } else { BOOKS }).map(|v| Data::Skeleton(parse(&v)))
         }
+        "skeleton" if arg.starts_with("classic-tags:") => {
+            let tree = &arg["classic-tags:".len()..];
+            api.classic_landing(crate::api::landing_classic::METATAGS).map(|v| Data::Skeleton(crate::api::landing_classic::parse_tree(&v, tree)))
+        }
+        "skeleton" if arg.starts_with("classic-tag:") => {
+            let tag = &arg["classic-tag:".len()..];
+            api.classic_landing(&format!("/metatags/{tag}")).map(|v| Data::Skeleton(crate::api::landing_classic::parse_metatag(&v)))
+        }
         "skeleton" => {
             let v = api.get_raw(&format!("/landing/skeleton/{arg}?showWizard=false"))?;
             let tabs = v

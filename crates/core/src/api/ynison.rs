@@ -2,7 +2,8 @@
 //! трек и позицию. По нему приложение продолжает с того места, где остановились здесь или в
 //! другом клиенте.
 
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tungstenite::client::IntoClientRequest;
@@ -14,7 +15,10 @@ use super::Res;
 
 const REDIRECT: &str = "wss://ynison.music.yandex.ru/redirector.YnisonRedirectService/GetRedirectToYnison";
 
-type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
+/// Предел на подключение и на каждое чтение и запись: Ynison вызывают из общего фонового потока.
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+type Socket =WebSocket<MaybeTlsStream<TcpStream>>;
 
 /// Что последним играло в любом клиенте.
 #[derive(Clone, Debug, Default)]
@@ -175,7 +179,17 @@ fn open(url: &str, token: &str, protocol: &Value) -> Res<Socket> {
     h.insert("Sec-WebSocket-Protocol", header(format!("Bearer, v2, {protocol}"))?);
     h.insert("Origin", HeaderValue::from_static("https://music.yandex.ru"));
     h.insert("Authorization", header(format!("OAuth {token}"))?);
-    let (ws, _) = tungstenite::connect(req).map_err(|e| format!("ynison: {e}"))?;
+    let uri = req.uri();
+    let host = uri.host().ok_or("ynison: нет хоста")?;
+    let addr = (host, uri.port_u16().unwrap_or(443))
+        .to_socket_addrs()
+        .map_err(|e| format!("ynison: {e}"))?
+        .next()
+        .ok_or("ynison: адрес не найден")?;
+    let tcp = TcpStream::connect_timeout(&addr, TIMEOUT).map_err(|e| format!("ynison: {e}"))?;
+    tcp.set_read_timeout(Some(TIMEOUT)).map_err(|e| format!("ynison: {e}"))?;
+    tcp.set_write_timeout(Some(TIMEOUT)).map_err(|e| format!("ynison: {e}"))?;
+    let (ws, _) = tungstenite::client_tls_with_config(req, tcp, None, None).map_err(|e| format!("ynison: {e}"))?;
     Ok(ws)
 }
 

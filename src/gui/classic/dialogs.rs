@@ -32,7 +32,7 @@ impl Ctx {
     pub(in crate::gui) fn open_lyrics(self: &Rc<Self>, t: Track) {
         let ui = self.ui();
         let d = ui.global::<Dialogs>();
-        let title = if t.version.is_empty() { t.title.clone() } else { format!("{} {}", t.title, t.version) };
+        let title = if t.version.is_empty() { t.title.clone() } else { format!("{} ({})", t.title, t.version) };
         d.set_lyrics_title(title.into());
         d.set_lyrics_artists(t.artists.clone().into());
         d.set_lyrics_text(SharedString::new());
@@ -40,8 +40,12 @@ impl Ctx {
         d.set_lyrics_width(0.0);
         d.set_lyrics_cover(Image::default());
         let size = self.size_for(74.0);
-        if let Some(url) = t.cover_url(size) {
-            let (weak, id) = (self.ui.clone(), t.id.clone());
+        let url = t.cover_url(size);
+        let id = t.id.clone();
+        // Трек запоминается до запроса обложки: при попадании в кэш колбэк вызывается сразу.
+        LYRICS.set(Some(t));
+        if let Some(url) = url {
+            let weak = self.ui.clone();
             self.images.get(&url, size, move |img| {
                 let shown = LYRICS.with_borrow(|l| l.as_ref().is_some_and(|t| t.id == id));
                 if let Some(ui) = weak.upgrade().filter(|_| shown) {
@@ -49,7 +53,6 @@ impl Ctx {
                 }
             });
         }
-        LYRICS.set(Some(t));
         d.set_lyrics_open(true);
         self.show_lyrics();
     }

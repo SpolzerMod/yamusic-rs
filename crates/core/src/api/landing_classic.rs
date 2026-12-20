@@ -8,6 +8,8 @@ use serde_json::Value;
 
 pub const MAIN: &str = "/landing3?blocks=personalplaylists,play-contexts,promotions,podcasts,new-releases,new-playlists,chart,mixes";
 pub const BOOKS: &str = "/non-music/catalogue";
+/// Деревья «Жанры», «Настроения», «Занятия» и «Эпохи».
+pub const METATAGS: &str = "/landing3/metatags";
 
 /// Сколько строк описания у карточки: у личных плейлистов три, у остальных две.
 const PERSONAL_LINES: &str = "3";
@@ -115,11 +117,69 @@ fn card(entity: &Value) -> Option<LCard> {
         "mix-link" | "mix" => Some(LCard {
             title: str_of(d, "title"),
             covers: vec![[str_of(d, "backgroundImageUri"), str_of(d, "coverWhite"), str_of(d, "coverUri")].into_iter().find(|s| !s.is_empty())?],
-            target: web_target(&str_of(d, "url")),
+            target: mix_target(d),
             ..Default::default()
         }),
         _ => None,
     }
+}
+
+/// «По жанру», «В настроение» и «Послушать фоном» ведут на дерево метатегов (`urlScheme`), остальные — по `url`.
+fn mix_target(d: &Value) -> String {
+    match str_of(d, "urlScheme").strip_prefix("yandexmusic://metatags/") {
+        Some(tree) if !tree.is_empty() => format!("landing:classic-tags:{tree}"),
+        _ => web_target(&str_of(d, "url")),
+    }
+}
+
+fn def(id: String, kind: &str, title: String, more: bool) -> BlockDef {
+    BlockDef { id, kind: kind.into(), title, desc: String::new(), uri: None, more, more_target: None, text: String::new(), lines: 0 }
+}
+
+fn tag_card(leaf: &Value) -> LCard {
+    LCard { title: str_of(leaf, "title"), target: format!("landing:classic-tag:{}", str_of(leaf, "tag")), ..Default::default() }
+}
+
+fn leaves(v: &Value) -> &[Value] {
+    v.get("leaves").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
+}
+
+/// Дерево `navigationId` из `landing3/metatags`: группа на каждый пункт с вложенными, иначе один список без заголовков.
+pub fn parse_tree(v: &Value, id: &str) -> Skeleton {
+    let mut sk = Skeleton::default();
+    let Some(tree) = v.get("trees").and_then(Value::as_array).into_iter().flatten().find(|t| str_of(t, "navigationId") == id) else { return sk };
+    sk.title = str_of(tree, "title");
+    let groups: Vec<(String, Vec<LCard>)> = if leaves(tree).iter().any(|l| !leaves(l).is_empty()) {
+        leaves(tree).iter().map(|l| (str_of(l, "title"), std::iter::once(l).chain(leaves(l)).map(tag_card).collect())).collect()
+    } else {
+        vec![(String::new(), leaves(tree).iter().map(tag_card).collect())]
+    };
+    for (i, (title, cards)) in groups.into_iter().enumerate() {
+        let d = def(format!("classic-tags-{id}-{i}"), "CLASSIC_TAGS", title, false);
+        sk.inline.insert(d.id.clone(), LBlock { cards, ..Default::default() });
+        sk.head.push(d);
+    }
+    sk
+}
+
+/// Страница метатега (`/metatags/<тег>`): плейлисты, альбомы и исполнители лентами.
+pub fn parse_metatag(v: &Value) -> Skeleton {
+    let mut sk = Skeleton { title: v.pointer("/title/fullTitle").and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
+    let items = |key: &str| v.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let sections: [(&str, Vec<LCard>); 3] = [
+        ("Плейлисты", items("playlists").iter().filter_map(|p| playlist(p, LINES)).collect()),
+        ("Альбомы", items("albums").iter().filter_map(album).collect()),
+        ("Исполнители", items("artists").iter().filter_map(artist).collect()),
+    ];
+    for (i, (title, cards)) in sections.into_iter().enumerate() {
+        if cards.is_empty() {
+            continue;
+        }
+        let d = def(format!("classic-tag-{i}"), "CARDS", title.into(), true);
+        sk.inline.insert(d.id.clone(), LBlock { cards, ..Default::default() });
+        sk.head.push(d);
+    }
+    sk
 }
 
 fn block(v: &Value) -> Option<(BlockDef, LBlock)> {
@@ -146,15 +206,8 @@ fn block(v: &Value) -> Option<(BlockDef, LBlock)> {
         b.cards = entities.iter().filter_map(card).collect();
     }
     let def = BlockDef {
-        id: format!("classic-{}", str_of(v, "id")),
-        kind: kind.into(),
-        title: str_of(v, "title").trim().into(),
         desc: str_of(v, "description"),
-        uri: None,
-        more: !matches!(kind, "PERSONAL_PLAYLISTS" | "EDITORIAL_PROMOTIONS"),
-        more_target: None,
-        text: String::new(),
-        lines: 0,
+        ..def(format!("classic-{}", str_of(v, "id")), kind, str_of(v, "title").trim().into(), !matches!(kind, "PERSONAL_PLAYLISTS" | "EDITORIAL_PROMOTIONS"))
     };
     Some((def, b))
 }
@@ -166,4 +219,37 @@ pub fn parse(v: &Value) -> Skeleton {
         sk.head.push(def);
     }
     sk
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn mixes_open_metatag_trees() {
+        let genres = json!({"title": "По жанру", "url": "/tag/newbies", "urlScheme": "yandexmusic://metatags/genres"});
+        let post = json!({"title": "Выбор редакции", "url": "/post/5d776caa24c49852264d102d", "urlScheme": "yandexmusic://post/5d776caa24c49852264d102d"});
+        assert_eq!(mix_target(&genres), "landing:classic-tags:genres");
+        assert_eq!(mix_target(&post), "post:5d776caa24c49852264d102d");
+    }
+
+    #[test]
+    fn tree_groups_only_when_nested() {
+        let v = json!({"trees": [
+            {"navigationId": "moods", "title": "Настроения", "leaves": [
+                {"tag": "Осенняя музыка", "title": "Осеннее"},
+                {"tag": "Грустная музыка", "title": "Грустное", "leaves": [{"tag": "Спокойная музыка", "title": "Спокойное"}]},
+            ]},
+            {"navigationId": "activities", "title": "Занятия", "leaves": [{"tag": "Бег", "title": "Бег"}, {"tag": "За рулём", "title": "За рулём"}]},
+        ]});
+        let moods = parse_tree(&v, "moods");
+        assert_eq!(moods.title, "Настроения");
+        assert_eq!(moods.head.iter().map(|d| d.title.as_str()).collect::<Vec<_>>(), ["Осеннее", "Грустное"]);
+        let sad = &moods.inline[&moods.head[1].id].cards;
+        assert_eq!(sad.iter().map(|c| c.target.as_str()).collect::<Vec<_>>(), ["landing:classic-tag:Грустная музыка", "landing:classic-tag:Спокойная музыка"]);
+        let acts = parse_tree(&v, "activities");
+        assert_eq!((acts.head.len(), acts.head[0].title.as_str()), (1, ""));
+        assert_eq!(acts.inline[&acts.head[0].id].cards.len(), 2);
+    }
 }

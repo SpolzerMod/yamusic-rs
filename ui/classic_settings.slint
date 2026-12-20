@@ -53,6 +53,44 @@ component RadioOption inherits Rectangle {
     }
 }
 
+// CheckBox Windows 10: квадрат 20 и подпись.
+component CheckOption inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback clicked;
+    height: 32px;
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        border-width: root.checked ? 0px : 1px;
+        border-color: Classic.fg.with-alpha(0.8);
+        background: root.checked ? Classic.indicator : transparent;
+        if root.checked: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            size: 14px;
+            source: CIcons.check;
+            colorize: #ffffff;
+        }
+    }
+    label := ClassicLabel {
+        x: 28px;
+        height: parent.height;
+        text: root.text;
+        vertical-alignment: center;
+        font-family: Classic.font;
+        font-size: 14px;
+        color: Classic.fg;
+    }
+    TouchArea {
+        x: 0;
+        width: 36px + label.preferred-width;
+        clicked => { root.clicked(); }
+    }
+}
+
 // ToggleSwitch: дорожка 40×20 и подпись «Вкл.» / «Откл.».
 component Switch inherits Rectangle {
     in property <bool> on;
@@ -238,6 +276,8 @@ export component ClassicSettings inherits Rectangle {
                     RadioOption { text: T.t("Современный"); selected: !App.classic; clicked => { App.setting("skin:modern"); } }
                     Rectangle { height: 20px; }
                     RadioOption { text: T.t("Классический"); selected: App.classic; clicked => { App.setting("skin:classic"); } }
+                    Rectangle { height: 20px; }
+                    CheckOption { text: T.t("Системная рамка окна"); checked: App.system-frame; clicked => { App.setting("system-frame"); } }
                     Rectangle { height: 50px; }
                     SwitchItem { title: T.t("Запускать при входе в систему"); on: App.autostart; clicked => { App.setting("autostart"); } }
                     SwitchItem { title: T.t("Высокое качество звука"); on: App.quality >= 2; clicked => { App.set-quality(App.quality >= 2 ? 1 : 2); } }
