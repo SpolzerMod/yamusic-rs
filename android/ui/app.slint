@@ -3,7 +3,7 @@
 import { Icons, WheelCard, Row, ArtistCard, Now, Cover, T } from "common.slint";
 import { Player } from "player.slint";
 import { MenuSheet, QualitySheet, TimerSheet, TrackSheet, PickSheet, ArtistsSheet, AboutSheet, SortSheet } from "sheets.slint";
-import { Prof, ProfileScreens, AboutPage, LogoutSheet } from "profile.slint";
+import { Prof, ProfileScreens, AboutPage, LogoutSheet, RemoteConnectSheet } from "profile.slint";
 import { Pages, PageView, MiniPlayer, PCard, PRow, PBlock, PPage } from "pages.slint";
 
 export { Icons, WheelCard, Row, ArtistCard, Now, Pages, PCard, PRow, PBlock, PPage, Prof, T }
@@ -137,6 +137,20 @@ component LoginScreen inherits Rectangle {
                 }
                 copy-ta := TouchArea {
                     clicked => { root.copy-code(); }
+                }
+            }
+            Rectangle {
+                height: 56px;
+                border-radius: 28px;
+                background: remote-ta.pressed ? #ffffff33 : #ffffff1a;
+                Text {
+                    text: "Подключиться к серверу в сети";
+                    color: #fff;
+                    font-size: 17px;
+                    font-weight: 500;
+                }
+                remote-ta := TouchArea {
+                    clicked => { Prof.remote-error = ""; Prof.remote-connect-open = true; }
                 }
             }
         }
@@ -750,6 +764,10 @@ export component App inherits EdgeSwipeGuard {
         height: root.height;
     }
     LogoutSheet {
+        width: root.width;
+        height: root.height;
+    }
+    RemoteConnectSheet {
         width: root.width;
         height: root.height;
     }

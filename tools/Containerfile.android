@@ -1,0 +1,35 @@
+# Сборка Android APK (arm64-v8a) без установки SDK на хост.
+#   podman build -t localhost/yamusic-android -f tools/Containerfile.android .
+#   podman run --rm -v "$PWD":/src -w /src localhost/yamusic-android bash tools/apk.sh
+FROM docker.io/library/rust:1.95-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    ANDROID_HOME=/opt/android-sdk \
+    JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+    PATH=/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        openjdk-17-jdk-headless unzip zip curl ca-certificates \
+        cmake ninja-build python3 pkg-config libclang-dev clang llvm lld \
+    && rm -rf /var/lib/apt/lists/*
+
+# cmdline-tools 11076708 — стабильный набор; sdkmanager сам поставит platform 35,
+# build-tools и NDK r30 (версия из tools/apk.sh; Slint 1.19 собран под его libc++).
+RUN mkdir -p "$ANDROID_HOME/cmdline-tools" \
+    && cd /tmp \
+    && curl -fsSLo tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+    && unzip -q tools.zip -d "$ANDROID_HOME/cmdline-tools" \
+    && mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest" \
+    && rm tools.zip \
+    && yes | sdkmanager --licenses > /dev/null \
+    && sdkmanager --install \
+        "platform-tools" \
+        "platforms;android-35" \
+        "build-tools;35.0.0" \
+        "ndk;30.0.16248370" \
+        "cmake;3.22.1" \
+    && rustup target add aarch64-linux-android
+
+# x86_64 — для Waydroid/эмулятора без ARM-трансляции.
+RUN rustup target add x86_64-linux-android

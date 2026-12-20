@@ -158,7 +158,7 @@ impl QueueState {
             self.queue.iter().any(|q| q.id == t.id) || (!replace && self.current.as_ref().is_some_and(|c| c.id == t.id))
         };
         let no_explicit = !crate::api::allow_explicit();
-        let next: Vec<Track> = tracks.iter().filter(|t| !queued(t) && !(no_explicit && t.explicit)).cloned().collect();
+        let next: Vec<Track> = tracks.iter().filter(|t| !queued(t) && (!no_explicit || !t.explicit)).cloned().collect();
         self.queue.extend(next);
     }
 

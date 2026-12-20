@@ -246,11 +246,24 @@ impl Ctx {
     }
 
     pub(super) fn on_ready(self: &Rc<Self>, uid: &str) {
-        let token = self.st.borrow().cfg.token.clone().unwrap_or_default();
-        let notify = notifier();
-        let net = Net::new(Api::new(&token), uid.to_string(), notify);
+        // Пульт ходит в API через сервер, локальный — со своим токеном.
+        let (net, remote) = {
+            let st = self.st.borrow();
+            match &st.remote {
+                Some(session) => {
+                    (Net::new(Api::remote(session.clone()), uid.to_string(), notifier()), true)
+                }
+                None => (
+                    Net::new(Api::new(st.cfg.token.as_deref().unwrap_or("")), uid.to_string(), notifier()),
+                    false,
+                ),
+            }
+        };
         self.st.borrow_mut().net = Some(net.clone());
         self.st.borrow_mut().uid = uid.to_string();
+        if !remote {
+            self.remote_start_server(net.api.clone());
+        }
         net.get("collection");
         let ui = self.ui();
         let app = ui.global::<App>();
@@ -403,7 +416,7 @@ impl Ctx {
         let app = ui.global::<App>();
         let st = self.st.borrow();
         let c = &st.cfg;
-        self.player.eq.set(c.eq_on, c.eq_preamp, &c.eq_gains);
+        self.player.set_eq(c.eq_on, c.eq_preamp, &c.eq_gains);
         app.set_eq_on(c.eq_on);
         app.set_eq_preamp(c.eq_preamp);
         app.set_eq_preset(c.eq_preset.min(yamusic_core::audio::eq::PRESETS.len() - 1) as i32);

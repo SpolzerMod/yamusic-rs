@@ -7,7 +7,8 @@ use reqwest::blocking::{Client, RequestBuilder};
 use reqwest::Method;
 use serde_json::Value;
 use sha2::Sha256;
-use std::sync::OnceLock;
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::types::{s, str_of, Account, Res};
@@ -231,12 +232,20 @@ fn experiments_on(v: &Value) -> std::collections::HashSet<String> {
         .unwrap_or_default()
 }
 
+/// Куда уходят запросы: напрямую в Яндекс или через сервер удалённого управления.
+#[derive(Clone)]
+pub enum Link {
+    Local,
+    Remote(Arc<crate::remote::session::Session>),
+}
+
 #[derive(Clone)]
 pub struct Api {
     #[cfg(test)]
     test_base: Option<String>,
     pub(super) http: Client,
     token: String,
+    link: Link,
 }
 
 impl Api {
@@ -251,6 +260,25 @@ impl Api {
         Api {
             http,
             token: token.trim().to_string(),
+            link: Link::Local,
+            #[cfg(test)]
+            test_base: None,
+        }
+    }
+
+    /// Клиент пульта: запросы уходят на сервер, токена на этом устройстве нет.
+    pub fn remote(session: Arc<crate::remote::session::Session>) -> Self {
+        let http = Client::builder()
+            .timeout(Duration::from_secs(120))
+            .connect_timeout(Duration::from_secs(10))
+            .user_agent("Yandex-Music-API")
+            .gzip(true)
+            .build()
+            .expect("http client");
+        Api {
+            http,
+            token: String::new(),
+            link: Link::Remote(session),
             #[cfg(test)]
             test_base: None,
         }
@@ -262,6 +290,7 @@ impl Api {
             test_base: Some(base),
             http: Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap(),
             token: String::new(),
+            link: Link::Local,
         }
     }
 
@@ -303,10 +332,58 @@ impl Api {
     }
 
     pub(super) fn send_text(&self, rb: RequestBuilder) -> Res<(reqwest::StatusCode, String)> {
+        if let Link::Remote(session) = &self.link {
+            let req = rb.build().map_err(|e| format!("запрос: {e}"))?;
+            let mut headers = BTreeMap::new();
+            for (name, value) in req.headers() {
+                let name = name.as_str().to_ascii_lowercase();
+                if name == "authorization" || name == "cookie" {
+                    continue;
+                }
+                headers.insert(name, value.to_str().unwrap_or_default().to_string());
+            }
+            let body = req.body().and_then(|b| b.as_bytes()).map(<[u8]>::to_vec);
+            let (status, body) = session.request(req.method().as_str(), req.url().as_str(), headers, body)?;
+            let status = reqwest::StatusCode::from_u16(status).map_err(|e| format!("статус {status}: {e}"))?;
+            return Ok((status, String::from_utf8_lossy(&body).into_owned()));
+        }
         let resp = rb.send().map_err(|e| format!("сеть: {}", crate::config::chain(&e)))?;
         let status = resp.status();
         let text = resp.text().map_err(|e| format!("сеть: {}", crate::config::chain(&e)))?;
         Ok((status, text))
+    }
+
+    /// Запрос от имени пульта: сервер сам подставляет свой токен и заголовки клиента.
+    /// Заголовки, связанные с аутентификацией, из входящего запроса не берутся.
+    pub(crate) fn proxy_request(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &BTreeMap<String, String>,
+        body: &[u8],
+    ) -> Res<(u16, Vec<u8>)> {
+        let method = Method::from_bytes(method.to_ascii_uppercase().as_bytes()).map_err(|_| format!("метод {method}"))?;
+        let parsed = reqwest::Url::parse(url).map_err(|e| format!("адрес: {e}"))?;
+        if !token_allowed(&parsed) {
+            return Err("адрес не разрешён".into());
+        }
+        let mut rb = self.http.request(method, url);
+        for (name, value) in headers {
+            if matches!(name.to_ascii_lowercase().as_str(), "authorization" | "cookie" | "host" | "content-length") {
+                continue;
+            }
+            rb = rb.header(name, value);
+        }
+        if !self.token.is_empty() {
+            rb = rb.header("Authorization", format!("OAuth {}", self.token));
+        }
+        if !body.is_empty() {
+            rb = rb.body(body.to_vec());
+        }
+        let resp = rb.send().map_err(|e| format!("сеть: {}", crate::config::chain(&e)))?;
+        let status = resp.status().as_u16();
+        let bytes = resp.bytes().map_err(|e| format!("сеть: {}", crate::config::chain(&e)))?;
+        Ok((status, bytes.to_vec()))
     }
 
     /// Запрос к API, возвращает поле `result`.

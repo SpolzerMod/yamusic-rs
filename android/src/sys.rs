@@ -36,6 +36,37 @@ pub fn hostname() -> Option<String> {
     })
 }
 
+/// Разрешить приём multicast: без `MulticastLock` Android отбрасывает mDNS.
+pub fn set_multicast(on: bool) {
+    with_env(|env, activity| {
+        let class = app_class(env, activity, "io.github.spolzermod.yamusicrs.Multicast")?;
+        if on {
+            env.call_static_method(class, "acquire", "(Landroid/content/Context;)V", &[JValue::Object(activity)]).map(|_| ())
+        } else {
+            env.call_static_method(class, "release", "()V", &[]).map(|_| ())
+        }
+    });
+}
+
+/// Класс приложения: `FindClass` из нативного потока видит только системные классы,
+/// поэтому берём загрузчик у активити.
+fn app_class<'a>(env: &mut JNIEnv<'a>, activity: &JObject, name: &str) -> jni::errors::Result<JClass<'a>> {
+    let loader = env.call_method(activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
+    let jname = env.new_string(name)?;
+    let class = env
+        .call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[JValue::Object(&jname)])?
+        .l()?;
+    Ok(JClass::from(class))
+}
+
+/// Перезапустить приложение (после смены режима пульт/локально).
+pub fn restart_app() {
+    with_env(|env, activity| {
+        let class = app_class(env, activity, "io.github.spolzermod.yamusicrs.Restart")?;
+        env.call_static_method(class, "restart", "(Landroid/app/Activity;)V", &[JValue::Object(activity)]).map(|_| ())
+    });
+}
+
 /// Открыть адрес в браузере.
 pub fn open_url(url: &str) {
     let Some(url) = yamusic_core::api::client::browser_url(url) else { return };

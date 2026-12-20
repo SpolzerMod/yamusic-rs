@@ -20,14 +20,19 @@ BT=$(latest "$ANDROID_HOME/build-tools")
 PLATFORM="$ANDROID_HOME/platforms/android-35"
 [ -d "$PLATFORM" ] || PLATFORM=$(ls -d "$ANDROID_HOME"/platforms/android-*/ | sed 's:/$::' | sort -t- -k2 -n | tail -1)
 
-ABI=arm64-v8a
-TRIPLE=aarch64-linux-android
+ABI="${ABI:-arm64-v8a}"
+case "$ABI" in
+  arm64-v8a) TRIPLE=aarch64-linux-android ;;
+  x86_64) TRIPLE=x86_64-linux-android ;;
+  *) echo "ABI: arm64-v8a или x86_64" >&2; exit 1 ;;
+esac
 API=26
 LLVM="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
-export CC_aarch64_linux_android="$LLVM/bin/$TRIPLE$API-clang"
-export CXX_aarch64_linux_android="$LLVM/bin/$TRIPLE$API-clang++"
-export AR_aarch64_linux_android="$LLVM/bin/llvm-ar"
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+KEY="${TRIPLE//-/_}"
+export "CC_$KEY=$LLVM/bin/$TRIPLE$API-clang"
+export "CXX_$KEY=$LLVM/bin/$TRIPLE$API-clang++"
+export "AR_$KEY=$LLVM/bin/llvm-ar"
+export "CARGO_TARGET_$(echo "$KEY" | tr 'a-z' 'A-Z')_LINKER=$LLVM/bin/$TRIPLE$API-clang"
 export ANDROID_NDK_ROOT="$NDK" ANDROID_NDK="$NDK" ANDROID_NDK_HOME="$NDK"
 
 TARGET="${CARGO_TARGET_DIR:-android/target}"
@@ -62,10 +67,11 @@ if [ -n "${ANDROID_KEYSTORE:-}" ]; then
   "$BT/apksigner" sign $SIGN --ks "$KS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --ks-key-alias "$ANDROID_KEY_ALIAS" --out "$APK" "$OUT/aligned.apk"
   rm -f "$KS"
 else
-  echo "::warning::Нет ключа выпуска: APK подписан временным ключом, в релиз он не годится"
-  KS="$OUT/debug.keystore"
-  "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$KS" -storepass android -alias debug -keypass android \
-    -dname 'CN=Debug' -keyalg RSA -keysize 2048 -validity 30 >/dev/null
+  echo "::warning::Нет ключа выпуска: APK подписан отладочным ключом, в релиз он не годится"
+  # Один ключ на все локальные сборки: иначе arm64 и x86_64 APK нельзя обновить друг другом.
+  KS="${ANDROID_DEBUG_KEYSTORE:-android/debug.keystore}"
+  [ -f "$KS" ] || "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$KS" -storepass android -alias debug -keypass android \
+    -dname 'CN=Debug' -keyalg RSA -keysize 2048 -validity 3650 >/dev/null
   "$BT/apksigner" sign $SIGN --ks "$KS" --ks-pass pass:android --out "$APK" "$OUT/aligned.apk"
 fi
 "$BT/apksigner" verify "$APK"

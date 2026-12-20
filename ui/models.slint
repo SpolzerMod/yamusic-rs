@@ -242,3 +242,21 @@ export struct InfoLine {
     link: bool,
     shimmer: bool,
 }
+
+// Найденный в сети сервер для списка подключения.
+export struct RemoteServer {
+    id: string,
+    name: string,
+    addr: string,
+    os: string,
+    pin: bool,
+    same-account: bool,
+    last: bool,
+}
+
+// Сопряжённый пульт в окне «Подключить устройство».
+export struct RemotePeer {
+    id: string,
+    name: string,
+    os: string,
+}

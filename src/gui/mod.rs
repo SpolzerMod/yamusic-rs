@@ -13,6 +13,7 @@ mod nav;
 mod pages;
 mod player_ui;
 mod playlist_cards;
+mod remote;
 mod scroll_memory;
 mod shell;
 mod state;
@@ -183,14 +184,18 @@ pub fn run(start_hidden: bool) -> Result<(), slint::PlatformError> {
     start_updates(&ui);
 
     yamusic_core::api::ALLOW_EXPLICIT.store(cfg.allow_explicit, Ordering::Relaxed);
+    // Режим «подключаться к последнему серверу» решается до создания интерфейса.
+    let pending_remote = remote::connect_on_start(&cfg);
     let player = Player::spawn(notifier());
-    player.send(Cmd::Volume(cfg.volume));
-    if cfg.log_volume {
-        player.send(Cmd::Loudness(Loudness::Decibels));
-    }
-    player.send(Cmd::Crossfade(cfg.crossfade()));
-    if let Some(t) = cfg.token.clone() {
-        player.send(Cmd::Login(t));
+    if pending_remote.is_none() {
+        player.send(Cmd::Volume(cfg.volume));
+        if cfg.log_volume {
+            player.send(Cmd::Loudness(Loudness::Decibels));
+        }
+        player.send(Cmd::Crossfade(cfg.crossfade()));
+        if let Some(t) = cfg.token.clone() {
+            player.send(Cmd::Login(t));
+        }
     }
 
     let tracks = Rc::new(VecModel::<TrackItem>::default());
@@ -210,8 +215,9 @@ pub fn run(start_hidden: bool) -> Result<(), slint::PlatformError> {
     app.set_hide_nav_nonmusic(cfg.hide_nav_nonmusic);
     app.set_classic(cfg.skin == "classic");
     yamusic_core::api::CLASSIC.store(cfg.skin == "classic", Ordering::Relaxed);
+    remote::setup(&app, &cfg);
 
-    let platform = PlatformHandles::spawn(&player, cfg.discord_enabled, cfg.discord_app_id.clone());
+    let platform = PlatformHandles::spawn(&player, cfg.discord_enabled && pending_remote.is_none(), cfg.discord_app_id.clone());
     app.set_discord_on(cfg.discord_enabled);
     app.set_autostart(sys::autostart_enabled());
     app.set_check_updates(cfg.check_updates);
@@ -254,7 +260,10 @@ pub fn run(start_hidden: bool) -> Result<(), slint::PlatformError> {
         st: RefCell::new(State::new(cfg, dark)),
     });
     CTX.with(|c| *c.borrow_mut() = Some(ctx.clone()));
-    if ctx.st.borrow().cfg.token.is_none() {
+    remote::bind(&app);
+    if let Some((session, addr)) = pending_remote {
+        ctx.remote_attach(session, addr);
+    } else if ctx.st.borrow().cfg.token.is_none() {
         ctx.login_start();
     } else {
         ctx.refresh_token_if_needed();

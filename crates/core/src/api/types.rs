@@ -1,5 +1,6 @@
 //! Модели данных и разбор JSON-ответов API Яндекс Музыки.
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -41,7 +42,7 @@ pub fn pic_wide(uri: &str) -> String {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Named {
     pub id: String,
     pub name: String,
@@ -63,9 +64,10 @@ pub(super) struct PlaylistSlot {
     pub(super) album: Option<String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Track {
     /// Ревизия и серверная позиция строки, выбранной пользователем.
+    #[serde(skip)]
     pub(super) playlist_slot: Option<Box<PlaylistSlot>>,
     pub id: String,
     pub album_id: Option<String>,
@@ -107,7 +109,7 @@ pub struct Track {
 }
 
 /// `trackParameters` из ответа API.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub struct Mood {
     pub hue: f32,

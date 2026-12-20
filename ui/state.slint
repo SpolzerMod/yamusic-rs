@@ -1,7 +1,7 @@
 // Общее состояние интерфейса (глобал App) и переводы (T).
 // Rust пишет сюда данные и подписывается на колбэки.
 
-import { Page, PlaylistCardAction, PlaylistCardState, ShortcutItem, TrackItem, DiskRow, AboutLine, PinItem, CardItem, ChartRow, HistRow, HistTab, LTab, LBlock, LyricLine, MenuEntry, WaveSettingGroup, WheelEntry, TopArtistItem, InfoLine, VibeRoomItem, PickItem, RadioItem, RadioGroup } from "models.slint";
+import { Page, PlaylistCardAction, PlaylistCardState, ShortcutItem, TrackItem, DiskRow, AboutLine, PinItem, CardItem, ChartRow, HistRow, HistTab, LTab, LBlock, LyricLine, MenuEntry, WaveSettingGroup, WheelEntry, TopArtistItem, InfoLine, VibeRoomItem, PickItem, RadioItem, RadioGroup, RemotePeer, RemoteServer } from "models.slint";
 
 // Перевод: русская строка → строка выбранного языка (словари оригинала, см. src/i18n.rs).
 // Чтение `lang` внутри t() привязывает текст к языку: при смене он пересчитывается.
@@ -520,6 +520,31 @@ export global App {
     callback login-start();
     callback login-open();
     callback login-copy();
+    // Удалённое управление: этот экземпляр принимает пульты и/или работает пультом.
+    in property <bool> remote-enabled;
+    in property <bool> remote-discoverable: true;
+    in property <bool> remote-web;
+    in property <bool> remote-web-tls: true;
+    in property <int> remote-web-port: 47833;
+    in property <bool> remote-on;
+    in property <string> remote-server;
+    in property <bool> remote-last;
+    in property <bool> remote-pair-open;
+    in property <string> remote-pin;
+    in property <int> remote-pin-left;
+    in property <int> remote-online;
+    in property <bool> remote-scanning;
+    in property <[RemoteServer]> remote-found;
+    in property <string> remote-selected;
+    in property <[RemotePeer]> remote-peers;
+    in property <bool> remote-connect-open;
+    in property <string> remote-addr;
+    in property <string> remote-error;
+    callback remote-pair-start();
+    callback remote-revoke(string);
+    callback remote-connect(string, string);
+    callback remote-disconnect();
+    callback remote-scan();
     callback account-action(string);
     callback setting(string);
     in property <[CardItem]> ar-albums;

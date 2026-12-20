@@ -10,6 +10,7 @@ mod now;
 mod original;
 mod pages;
 mod profile;
+mod remote;
 mod sys;
 mod vector;
 mod wave_gl;
@@ -66,6 +67,8 @@ fn android_main(app: slint::android::AndroidApp) {
         std::process::exit(0);
     }
     sys::init(&app);
+    // mDNS-обнаружение сервера управления: сокет живёт всё время работы приложения.
+    sys::set_multicast(true);
     config::init(config::resolve_app_dir(&sys::config_base()), sys::cache_base().join("yamusic-rs"), Secrets::noop());
     if let Err(e) = slint::android::init_with_event_listener(app, on_lifecycle) {
         log(format!("slint: {e}"));
@@ -126,21 +129,30 @@ fn run() -> Result<(), slint::PlatformError> {
         install_wave(&ui, src, wave.clone());
     }
 
+    let cfg = Config::load();
+    // Режим пульта: подключаемся к последнему серверу до создания плеера и входа.
+    let pending_remote = if cfg.remote.connect_on_start() { remote::connect_on_start(&cfg) } else { None };
     let weak = ui.as_weak();
-    let player = Player::spawn(std::sync::Arc::new(move || {
-        media::changed();
-        let weak = weak.clone();
-        let _ = slint::invoke_from_event_loop(move || {
-            if let Some(ui) = weak.upgrade() {
-                ui.invoke_refresh();
-            }
-        });
-    }));
+    let player = match &pending_remote {
+        Some((session, _)) => Player::remote(session.clone(), Api::remote(session.clone())),
+        None => Player::spawn(std::sync::Arc::new(move || {
+            media::changed();
+            let weak = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.invoke_refresh();
+                }
+            });
+        })),
+    };
 
     // Громкость на телефоне задают кнопки системы, своего ползунка у оригинала нет.
-    player.send(Cmd::Volume(1.0));
+    if pending_remote.is_none() {
+        player.send(Cmd::Volume(1.0));
+    }
     media::start(player.clone());
     profile::bind(&ui, &player);
+    remote::bind(&ui);
     {
         let (weak, p) = (ui.as_weak(), player.clone());
         ui.global::<Prof>().on_logout(move || {
@@ -148,10 +160,15 @@ fn run() -> Result<(), slint::PlatformError> {
             logout(&ui, &p);
         });
     }
-    let cfg = Config::load();
     api::QUALITY.store(cfg.quality, std::sync::atomic::Ordering::Relaxed);
     ui.global::<Now>().set_quality(quality_index(cfg.quality));
-    if let Some(token) = cfg.token {
+    if let Some((session, _)) = pending_remote {
+        let name = session.server_name().to_string();
+        let api = Arc::new(Api::remote(session));
+        logged_in_with_api(&ui, api, &player, true);
+        ui.global::<Prof>().set_remote_on(true);
+        ui.global::<Prof>().set_remote_server(name.into());
+    } else if let Some(token) = cfg.token.clone() {
         logged_in(&ui, &token, &player);
         player.send(Cmd::Login(token));
     } else {
@@ -206,6 +223,10 @@ fn run() -> Result<(), slint::PlatformError> {
 
 fn logged_in(ui: &App, token: &str, player: &Player) {
     let api = Arc::new(Api::new(token));
+    logged_in_with_api(ui, api, player, false);
+}
+
+fn logged_in_with_api(ui: &App, api: Arc<Api>, player: &Player, remote: bool) {
     let images = IMAGES.with(|i| i.clone());
     home::start(ui, api.clone(), images.clone());
     pages::start(ui, api.clone(), player.clone());
@@ -217,7 +238,10 @@ fn logged_in(ui: &App, token: &str, player: &Player) {
             download::start(a.clone(), std::path::Path::new(""), yamusic_core::data::save::Naming::Plain, vec![t]);
         }
     });
-    profile::start(ui, api);
+    profile::start(ui, api.clone());
+    if !remote {
+        remote::on_logged_in(ui, api, player);
+    }
     ui.set_logged_in(true);
 }
 

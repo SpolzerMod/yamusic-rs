@@ -287,6 +287,46 @@ impl Ctx {
                 st.cfg.wave_motion = on;
                 st.cfg.save();
             }
+            "remote-enabled" => {
+                let on = !app.get_remote_enabled();
+                app.set_remote_enabled(on);
+                {
+                    let mut st = self.st.borrow_mut();
+                    st.cfg.remote.enabled = on;
+                    st.cfg.save();
+                }
+                if on {
+                    if let Some(net) = self.st.borrow().net.clone() {
+                        self.remote_start_server(net.api.clone());
+                    }
+                } else {
+                    self.remote_stop_server();
+                    app.set_remote_pair_open(false);
+                }
+            }
+            "remote-last" => {
+                let on = !app.get_remote_last();
+                app.set_remote_last(on);
+                let mut st = self.st.borrow_mut();
+                st.cfg.remote.mode = if on { "last" } else { "local" }.into();
+                st.cfg.save();
+            }
+            "remote-web" => {
+                let on = !app.get_remote_web();
+                app.set_remote_web(on);
+                self.remote_set_web(on);
+            }
+            "remote-web-tls" => {
+                let on = !app.get_remote_web_tls();
+                app.set_remote_web_tls(on);
+                self.remote_set_web_tls(on);
+            }
+            "remote-discoverable" => {
+                let on = !app.get_remote_discoverable();
+                app.set_remote_discoverable(on);
+                self.remote_set_discoverable(on);
+            }
+            "remote-pair" => self.remote_pair_open(),
             "nav-trends" | "nav-concerts" | "nav-nonmusic" => {
                 let mut st = self.st.borrow_mut();
                 let cfg = &mut st.cfg;

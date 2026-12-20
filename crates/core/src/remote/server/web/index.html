@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Яндекс Музыка RS · пульт</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div id="server">Пульт</div>
+  <button id="logout" class="ghost" hidden>Выйти</button>
+</header>
+
+<main>
+  <section id="login" class="card login" hidden>
+    <h1>Подключиться к серверу</h1>
+    <p class="muted">PIN показан на компьютере: Настройки → Удалённое управление → Подключить устройство.</p>
+    <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="4" placeholder="1234">
+    <button id="pair">Подключиться</button>
+    <p id="login-error" class="error"></p>
+  </section>
+
+  <section id="banner" class="card banner" hidden>Сервер недоступен, переподключаемся…</section>
+
+  <section id="player" class="card" hidden>
+    <div class="now">
+      <img id="cover" alt="">
+      <div class="meta">
+        <h1 id="title">—</h1>
+        <p id="artists"></p>
+        <p id="album" class="muted"></p>
+      </div>
+      <button id="like" class="icon" title="Нравится">♥</button>
+      <button id="dislike" class="icon" title="Не нравится">✕</button>
+    </div>
+    <div class="bar">
+      <span id="pos">0:00</span>
+      <input id="seek" type="range" min="0" max="1" step="0.5" value="0">
+      <span id="dur">0:00</span>
+    </div>
+    <div class="controls">
+      <button id="shuffle" class="icon" title="Перемешать">⇄</button>
+      <button id="prev" class="icon" title="Предыдущий">⏮</button>
+      <button id="play" class="icon big" title="Играть">▶</button>
+      <button id="next" class="icon" title="Следующий">⏭</button>
+      <button id="repeat" class="icon" title="Повтор">⟲</button>
+    </div>
+    <div class="volume">
+      <span class="muted">Громкость</span>
+      <input id="volume" type="range" min="0" max="1" step="0.01">
+    </div>
+  </section>
+
+  <section class="card" id="queue-card" hidden>
+    <h2>Очередь</h2>
+    <ol id="queue"></ol>
+  </section>
+
+  <section class="card" id="search-card" hidden>
+    <h2>Поиск</h2>
+    <div class="row">
+      <input id="q" placeholder="Трек, исполнитель, альбом">
+      <button id="go">Найти</button>
+      <button id="wave" class="ghost">Моя волна</button>
+    </div>
+    <ul id="results"></ul>
+  </section>
+
+  <section class="card" id="lists-card" hidden>
+    <h2>Плейлисты</h2>
+    <ul id="playlists"></ul>
+  </section>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

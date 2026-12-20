@@ -65,9 +65,12 @@ pub fn bind(ui: &App, player: &Player) {
     p.set_version(env!("CARGO_PKG_VERSION").into());
     api::ALLOW_EXPLICIT.store(c.allow_explicit, Relaxed);
     api::ADD_TO_END.store(c.add_to_end, Relaxed);
-    player.send(Cmd::AllowExplicit(c.allow_explicit));
-    player.send(Cmd::Crossfade(c.crossfade()));
-    player.eq.set(c.eq_on, c.eq_preamp, &c.eq_gains);
+    // В режиме пульта не перетираем настройки сервера локальными значениями.
+    if !player.is_remote() {
+        player.send(Cmd::AllowExplicit(c.allow_explicit));
+        player.send(Cmd::Crossfade(c.crossfade()));
+        player.eq.set(c.eq_on, c.eq_preamp, &c.eq_gains);
+    }
     if c.check_updates {
         check_updates(ui);
     }

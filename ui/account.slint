@@ -649,6 +649,87 @@ export component SettingsPage inherits Rectangle {
                 desc: T.t("Скачать новую версию вручную");
                 clicked => { App.setting("releases"); }
             }
+            VerticalLayout {
+                spacing: 8px;
+                Label {
+                    height: 24px;
+                    text: T.t("Удалённое управление");
+                    vertical-alignment: center;
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.controls-color-primary-text-enabled-variant;
+                }
+                SettingItem {
+                    title: T.t("Сервер управления");
+                    desc: T.t("Принимать пульты в локальной сети");
+                    toggle: true;
+                    on: App.remote-enabled;
+                    clicked => { App.setting("remote-enabled"); }
+                }
+                if App.remote-enabled: SettingItem {
+                    title: T.t("Виден в сети");
+                    desc: T.t("Другие устройства найдут сервер автоматически");
+                    toggle: true;
+                    on: App.remote-discoverable;
+                    clicked => { App.setting("remote-discoverable"); }
+                }
+                if App.remote-enabled: SettingItem {
+                    title: T.t("Веб-пульт в браузере");
+                    desc: App.remote-web
+                        ? T.t("Откройте https://адрес-сервера:") + App.remote-web-port
+                        : T.t("Тот же пульт без установки приложения");
+                    toggle: true;
+                    on: App.remote-web;
+                    clicked => { App.setting("remote-web"); }
+                }
+                if App.remote-enabled && App.remote-web: SettingItem {
+                    title: T.t("Шифрование (TLS)");
+                    desc: App.remote-web-tls
+                        ? T.t("Самоподписанный сертификат, браузер покажет предупреждение")
+                        : T.t("Открытый HTTP — только для доверенной домашней сети");
+                    toggle: true;
+                    on: App.remote-web-tls;
+                    clicked => { App.setting("remote-web-tls"); }
+                }
+                if App.remote-enabled && App.remote-web && !App.remote-web-tls: Label {
+                    text: T.t("Трафик веб-пульта не шифруется: PIN, cookie и команды видны любому в сети");
+                    wrap: word-wrap;
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: #e5484d;
+                }
+                if App.remote-enabled && !App.linux: Label {
+                    text: T.t("Windows спросит разрешение брандмауэра при первом включении");
+                    wrap: word-wrap;
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: Theme.controls-color-primary-text-enabled;
+                }
+                if App.remote-enabled: SettingItem {
+                    title: T.t("Подключить устройство");
+                    desc: App.remote-pin == "" ? T.t("Показать PIN для нового пульта") : "PIN: " + App.remote-pin;
+                    clicked => { App.setting("remote-pair"); }
+                }
+                SettingItem {
+                    title: T.t("Подключаться к последнему серверу");
+                    desc: App.remote-last ? T.t("При запуске пробовать сервер из прошлого раза") : T.t("При запуске работать локально");
+                    toggle: true;
+                    on: App.remote-last;
+                    clicked => { App.setting("remote-last"); }
+                }
+                if !App.remote-enabled: Label {
+                    text: T.t("Если сервер не находится, введите адрес вручную: сеть может блокировать multicast");
+                    wrap: word-wrap;
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: Theme.controls-color-primary-text-enabled;
+                }
+                SettingItem {
+                    title: App.remote-on ? T.t("Отключиться от сервера") : T.t("Подключиться к серверу");
+                    desc: App.remote-on ? App.remote-server : (App.remote-addr == "" ? T.t("Ввести адрес и PIN") : App.remote-addr);
+                    clicked => { if App.remote-on { App.remote-disconnect(); } else { App.remote-connect-open = true; } }
+                }
+            }
             SettingItem {
                 title: T.t("Выйти из аккаунта");
                 desc: App.login;
@@ -765,6 +846,11 @@ export component LoginScreen inherits Rectangle {
                 text: T.t("Получить новый код");
                 clicked => { App.login-start(); }
             }
+        }
+        Rectangle { height: 16px; }
+        PillButton {
+            text: T.t("Подключиться к серверу в сети");
+            clicked => { App.remote-connect-open = true; }
         }
         Rectangle { height: 20px; }
         if App.login-code != "": Label {

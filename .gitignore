@@ -1,1 +1,4 @@
 target/
+
+# Локальный ключ отладочных APK (общий для arm64 и x86_64).
+android/debug.keystore

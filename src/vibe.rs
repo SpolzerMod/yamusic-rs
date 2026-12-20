@@ -770,8 +770,8 @@ impl Renderer {
                     let glow = l.strength_base / (1.0 + d0 + d0 * 10.0);
                     let flash = 0.6 * l.like * (1.0 - smoothstep(0.2, outer * 0.8, len));
                     let m = ly * 2.0;
-                    for ch in 0..3 {
-                        let col = (l.c1[ch] + l.dc[ch] * m + glow).clamp(0.0, 1.0) + flash;
+                    for (ch, (c1, dc)) in l.c1.iter().zip(l.dc.iter()).enumerate() {
+                        let col = (c1 + dc * m + glow).clamp(0.0, 1.0) + flash;
                         rgb[ch] += (col - rgb[ch]) * a;
                     }
                     alpha = alpha.max(a);

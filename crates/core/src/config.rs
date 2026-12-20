@@ -84,6 +84,8 @@ pub struct Config {
     pub mini_size: Option<[u32; 2]>,
     /// Горячие клавиши, которые поменял пользователь: действие → клавиши по ячейкам, "" — пусто.
     pub hotkeys: std::collections::BTreeMap<String, Vec<String>>,
+    /// Удалённое управление по локальной сети (`[remote]`).
+    pub remote: crate::remote::RemoteConfig,
 }
 
 /// Блок запоминается по id из скелета: он постоянный («recommended_playlists»), а заголовок
@@ -137,6 +139,7 @@ impl Default for Config {
             mini_pos: None,
             mini_size: None,
             hotkeys: Default::default(),
+            remote: Default::default(),
         }
     }
 }

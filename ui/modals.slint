@@ -2,7 +2,7 @@
 
 import { Theme } from "theme.slint";
 import { App, T } from "state.slint";
-import { Icons, Icon, Pic, PillButton, Label } from "widgets.slint";
+import { Icons, Icon, Pic, PillButton, Label, Field } from "widgets.slint";
 
 // Клавиша: `ShortcutsModal_button` — рамка 1 px, скругление xs, не уже 32 px. Нажатие ждёт
 // новую клавишу для этой ячейки.
@@ -382,6 +382,284 @@ export component VibeInviteModal inherits Rectangle {
         close-ta := TouchArea {
             mouse-cursor: MouseCursor.pointer;
             clicked => { App.vibe-invite-open = false; }
+        }
+    }
+}
+
+// «Подключить устройство»: PIN и список сопряжённых пультов.
+export component RemotePairModal inherits Rectangle {
+    width: 430px;
+    height: 560px;
+    border-radius: 16px;
+    background: Theme.background-color-primary-enabled-popover;
+    border-width: 1px;
+    border-color: Theme.outline-color-primary-disabled;
+    drop-shadow-blur: 20px;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-color: Theme.dark ? #0000007a : #0000003d;
+    clip: true;
+    TouchArea { }
+
+    Label {
+        x: Theme.spacer-size-l;
+        y: Theme.spacer-size-xl;
+        height: 32px;
+        text: T.t("Подключить устройство");
+        vertical-alignment: center;
+        font-family: "YS Music Headline";
+        font-size: Theme.font-size-headline-xs;
+        font-weight: 700;
+        color: Theme.controls-color-primary-text-enabled-variant;
+    }
+
+    body := VerticalLayout {
+        x: Theme.spacer-size-l;
+        y: 72px;
+        width: parent.width - 2 * Theme.spacer-size-l;
+        spacing: 12px;
+        alignment: start;
+
+        Label {
+            text: App.remote-pin == ""
+                ? T.t("Нажмите «Показать PIN» и введите его на новом пульте")
+                : T.t("Введите этот PIN на новом пульте");
+            wrap: word-wrap;
+            font-size: Theme.font-size-label-m;
+            font-weight: 500;
+            color: Theme.controls-color-primary-text-enabled;
+        }
+        Label {
+            height: 56px;
+            text: App.remote-pin == "" ? "····" : App.remote-pin;
+            vertical-alignment: center;
+            font-family: "YS Music Headline";
+            font-size: 44px;
+            font-weight: 700;
+            color: Theme.controls-color-primary-text-enabled-variant;
+        }
+        if App.remote-pin != "": Label {
+            text: App.remote-pin-left > 0 ? T.t("Действует ещё ") + App.remote-pin-left + T.t(" с") : T.t("PIN истёк");
+            font-size: Theme.font-size-label-s;
+            font-weight: 500;
+            color: Theme.controls-color-primary-text-enabled;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            PillButton {
+                primary: true;
+                text: App.remote-pin == "" ? T.t("Показать PIN") : T.t("Новый PIN");
+                clicked => { App.remote-pair-start(); }
+            }
+            PillButton {
+                text: T.t("Закрыть");
+                clicked => { App.remote-pair-open = false; }
+            }
+        }
+        Label {
+            text: T.t("Сейчас подключено: ") + App.remote-online;
+            font-size: Theme.font-size-label-s;
+            font-weight: 500;
+            color: Theme.controls-color-primary-text-enabled;
+        }
+        Label {
+            text: T.t("Сопряжённые устройства");
+            font-size: Theme.font-size-label-m;
+            font-weight: 700;
+            color: Theme.controls-color-primary-text-enabled-variant;
+        }
+        Flickable {
+            height: 180px;
+            content-height: peers.preferred-height;
+            peers := VerticalLayout {
+                spacing: 8px;
+                alignment: start;
+                if App.remote-peers.length == 0: Label {
+                    text: T.t("Пока никого — пультов нет");
+                    font-size: Theme.font-size-label-s;
+                    font-weight: 500;
+                    color: Theme.controls-color-primary-text-enabled;
+                }
+                for peer in App.remote-peers: HorizontalLayout {
+                    height: 32px;
+                    spacing: 8px;
+                    Label {
+                        text: peer.name;
+                        font-size: Theme.font-size-label-m;
+                        color: Theme.controls-color-primary-text-enabled-variant;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Label {
+                        text: peer.os;
+                        font-size: Theme.font-size-label-s;
+                        color: Theme.controls-color-primary-text-enabled;
+                    }
+                    PillButton {
+                        text: T.t("Забыть");
+                        clicked => { App.remote-revoke(peer.id); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// «Подключиться к серверу»: адрес и PIN с экрана сервера.
+export component RemoteConnectModal inherits Rectangle {
+    width: 430px;
+    height: 560px;
+    border-radius: 16px;
+    background: Theme.background-color-primary-enabled-popover;
+    border-width: 1px;
+    border-color: Theme.outline-color-primary-disabled;
+    drop-shadow-blur: 20px;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-color: Theme.dark ? #0000007a : #0000003d;
+    clip: true;
+    init => { App.remote-scan(); }
+    TouchArea { }
+
+    Label {
+        x: Theme.spacer-size-l;
+        y: Theme.spacer-size-xl;
+        height: 32px;
+        text: T.t("Подключиться к серверу");
+        vertical-alignment: center;
+        font-family: "YS Music Headline";
+        font-size: Theme.font-size-headline-xs;
+        font-weight: 700;
+        color: Theme.controls-color-primary-text-enabled-variant;
+    }
+
+    body := VerticalLayout {
+        x: Theme.spacer-size-l;
+        y: 72px;
+        width: parent.width - 2 * Theme.spacer-size-l;
+        spacing: 10px;
+        alignment: start;
+
+        Label {
+            text: App.remote-scanning
+                ? T.t("Ищем серверы в сети…")
+                : App.remote-found.length == 0
+                    ? T.t("В сети никого не нашли — введите адрес вручную")
+                    : T.t("Найдены в сети");
+            font-size: Theme.font-size-label-m;
+            font-weight: 500;
+            color: Theme.controls-color-primary-text-enabled;
+        }
+        if App.remote-found.length > 0: Flickable {
+            height: 132px;
+            content-height: found.preferred-height;
+            found := VerticalLayout {
+                spacing: 4px;
+                alignment: start;
+                for server in App.remote-found: Rectangle {
+                    height: 44px;
+                    border-radius: 10px;
+                    background: App.remote-selected == server.id ? Theme.controls-color-secondary-default-hovered : transparent;
+                    HorizontalLayout {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        spacing: 8px;
+                        Label {
+                            text: server.name;
+                            font-size: Theme.font-size-label-m;
+                            color: Theme.controls-color-primary-text-enabled-variant;
+                        }
+                        Label {
+                            text: server.addr;
+                            font-size: Theme.font-size-label-s;
+                            color: Theme.controls-color-primary-text-enabled;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        if server.same-account: Label {
+                            text: T.t("тот же аккаунт");
+                            font-size: 11px;
+                            color: Theme.controls-color-primary-default-enabled;
+                        }
+                        if server.last: Label {
+                            text: T.t("последний");
+                            font-size: 11px;
+                            color: Theme.controls-color-primary-text-enabled;
+                        }
+                        if server.pin: Label {
+                            text: "PIN";
+                            font-size: 11px;
+                            color: Theme.controls-color-primary-text-enabled;
+                        }
+                    }
+                    TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => {
+                            App.remote-selected = server.id;
+                            App.remote-addr = server.addr;
+                        }
+                    }
+                }
+            }
+        }
+        PillButton {
+            text: T.t("Обновить список");
+            clicked => { App.remote-scan(); }
+        }
+        Label {
+            text: T.t("Адрес сервера в локальной сети");
+            font-size: Theme.font-size-label-m;
+            font-weight: 500;
+            color: Theme.controls-color-primary-text-enabled;
+        }
+        Rectangle {
+            height: 44px;
+            border-radius: 12px;
+            background: Theme.controls-color-secondary-default-enabled;
+            addr := Field {
+                x: 12px;
+                width: parent.width - 24px;
+                height: parent.height;
+                text: App.remote-addr;
+                edited => { App.remote-addr = self.text; }
+            }
+        }
+        Label {
+            text: T.t("Например, 192.168.1.20:47832");
+            font-size: Theme.font-size-label-s;
+            font-weight: 500;
+            color: Theme.controls-color-primary-text-enabled;
+        }
+        Label {
+            text: T.t("PIN с экрана сервера");
+            font-size: Theme.font-size-label-m;
+            font-weight: 500;
+            color: Theme.controls-color-primary-text-enabled;
+        }
+        Rectangle {
+            height: 44px;
+            border-radius: 12px;
+            background: Theme.controls-color-secondary-default-enabled;
+            pin := Field {
+                x: 12px;
+                width: 120px;
+                height: parent.height;
+            }
+        }
+        if App.remote-error != "": Label {
+            text: App.remote-error;
+            wrap: word-wrap;
+            font-size: Theme.font-size-label-s;
+            font-weight: 500;
+            color: #e5484d;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            PillButton {
+                primary: true;
+                text: T.t("Подключиться");
+                clicked => { App.remote-connect(App.remote-addr, pin.text); }
+            }
+            PillButton {
+                text: T.t("Отмена");
+                clicked => { App.remote-connect-open = false; }
+            }
         }
     }
 }

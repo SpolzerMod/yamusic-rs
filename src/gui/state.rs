@@ -10,6 +10,10 @@ use yamusic_core::api::{target, Album, Card, Pin, Playlist, RadioStation, Track}
 use yamusic_core::config::Config;
 use yamusic_core::data::net_store::{Data, Net};
 use yamusic_core::player::trailer::Trailer;
+use yamusic_core::remote::handler::PlayerHandler;
+use yamusic_core::remote::mdns::Advert;
+use yamusic_core::remote::server::ServerHandle;
+use yamusic_core::remote::session::Session;
 
 use super::scroll_memory;
 
@@ -202,6 +206,17 @@ pub(super) struct State {
     pub dark: bool,
     pub uid: String,
     pub net: Option<Net>,
+    /// Пульт: сервер, к которому подключены.
+    pub remote: Option<Arc<Session>>,
+    /// Сервер управления, если включён на этом экземпляре.
+    pub server: Option<Arc<ServerHandle>>,
+    /// Обработчик сервера: команды и прокси к его `Api`.
+    pub handler: Option<Arc<PlayerHandler>>,
+    pub remote_timer: Option<slint::Timer>,
+    /// Публикация в mDNS, пока сервер включён и видим в сети.
+    pub advert: Option<Advert>,
+    /// Поколение подключения: старый сторож переподключения видит, что его отменили.
+    pub remote_gen: Arc<std::sync::atomic::AtomicU64>,
     /// Пока пользователь ничего не включил, плеер показывается пустым — как в официальном приложении.
     pub started: bool,
     pub track_id: Option<String>,
@@ -228,6 +243,12 @@ impl State {
             dark,
             uid: String::new(),
             net: None,
+            remote: None,
+            server: None,
+            handler: None,
+            remote_timer: None,
+            advert: None,
+            remote_gen: Default::default(),
             started: false,
             track_id: None,
             toast_timer: None,

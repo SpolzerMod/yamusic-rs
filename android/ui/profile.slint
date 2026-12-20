@@ -34,6 +34,20 @@ export global Prof {
     callback eq-pick(int);
     callback link(string);
     callback logout();
+    // Удалённое управление: сервер на телефоне и режим пульта.
+    in-out property <bool> remote-enabled;
+    in-out property <bool> remote-discoverable: true;
+    in property <string> remote-pin;
+    in property <int> remote-pin-left;
+    in property <bool> remote-on;
+    in property <string> remote-server;
+    in-out property <bool> remote-connect-open;
+    in-out property <string> remote-addr;
+    in property <string> remote-error;
+    callback remote-changed();
+    callback remote-pair();
+    callback remote-connect(string, string);
+    callback remote-disconnect();
 
     public function back() {
         if root.screen >= 3 {
@@ -578,6 +592,43 @@ component SettingsPage inherits Screen {
                 Prof.changed();
             }
         }
+        Section { text: "Удалённое управление"; }
+        SetRow {
+            icons: root.icons;
+            title: "Сервер управления";
+            text: Prof.remote-enabled ? "Принимает пульты в локальной сети" : "Выключен";
+            kind: 1;
+            on: Prof.remote-enabled;
+            clicked => {
+                Prof.remote-enabled = !Prof.remote-enabled;
+                Prof.remote-changed();
+            }
+        }
+        if Prof.remote-enabled: SetRow {
+            icons: root.icons;
+            title: "Подключить устройство";
+            text: Prof.remote-pin == "" ? "Показать PIN" : "PIN: " + Prof.remote-pin + " · " + Prof.remote-pin-left + " с";
+            clicked => { Prof.remote-pair(); }
+        }
+        if Prof.remote-enabled: SetRow {
+            icons: root.icons;
+            title: "Виден в сети";
+            text: "Другие устройства находят сервер автоматически";
+            kind: 1;
+            on: Prof.remote-discoverable;
+            clicked => {
+                Prof.remote-discoverable = !Prof.remote-discoverable;
+                Prof.remote-changed();
+            }
+        }
+        SetRow {
+            icons: root.icons;
+            title: Prof.remote-on ? "Отключиться от сервера" : "Подключиться к серверу";
+            text: Prof.remote-on ? Prof.remote-server : (Prof.remote-addr == "" ? "Адрес и PIN" : Prof.remote-addr);
+            clicked => {
+                if Prof.remote-on { Prof.remote-disconnect(); } else { Prof.remote-error = ""; Prof.remote-connect-open = true; }
+            }
+        }
         Section { text: "Помощь и обратная связь"; }
         SetRow {
             icons: root.icons;
@@ -877,6 +928,128 @@ export component LogoutSheet inherits Sheet {
         }
         TouchArea {
             clicked => { Prof.logout-open = false; }
+        }
+    }
+}
+
+export component RemoteConnectSheet inherits Sheet {
+    panel-height: 460px;
+    panel-color: T.dark ? #141414 : #fff;
+    open <=> Prof.remote-connect-open;
+    property <string> pin;
+    property <length> inner: min(root.width, 520px) - 32px;
+
+    Text {
+        y: 44px;
+        width: parent.width;
+        text: "Подключиться к серверу";
+        color: T.fg;
+        font-size: 22px;
+        font-weight: 700;
+        horizontal-alignment: center;
+    }
+    Text {
+        x: 16px;
+        y: 96px;
+        width: root.inner;
+        text: "Адрес сервера в локальной сети";
+        color: T.fg.with-alpha(0.48);
+        font-size: 13px;
+    }
+    Rectangle {
+        x: 16px;
+        y: 120px;
+        width: root.inner;
+        height: 50px;
+        border-radius: 12px;
+        background: T.card;
+        TextInput {
+            x: 12px;
+            width: parent.width - 24px;
+            height: parent.height;
+            text <=> Prof.remote-addr;
+            color: T.fg;
+            font-size: 17px;
+            vertical-alignment: center;
+            single-line: true;
+        }
+    }
+    Text {
+        x: 16px;
+        y: 186px;
+        width: root.inner;
+        text: "PIN с экрана сервера";
+        color: T.fg.with-alpha(0.48);
+        font-size: 13px;
+    }
+    Rectangle {
+        x: 16px;
+        y: 210px;
+        width: root.inner;
+        height: 50px;
+        border-radius: 12px;
+        background: T.card;
+        TextInput {
+            x: 12px;
+            width: 140px;
+            height: parent.height;
+            text <=> root.pin;
+            color: T.fg;
+            font-size: 17px;
+            vertical-alignment: center;
+            single-line: true;
+            input-type: InputType.number;
+        }
+    }
+    if Prof.remote-error != "": Text {
+        x: 16px;
+        y: 272px;
+        width: root.inner;
+        text: Prof.remote-error;
+        color: #e5484d;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    Rectangle {
+        x: 16px;
+        y: 310px;
+        width: root.inner;
+        height: 50px;
+        border-radius: 25px;
+        background: #ffcc00;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: "Подключиться";
+            color: #000;
+            font-size: 17px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            clicked => { Prof.remote-connect(Prof.remote-addr, root.pin); }
+        }
+    }
+    Rectangle {
+        x: 16px;
+        y: 374px;
+        width: root.inner;
+        height: 50px;
+        border-radius: 25px;
+        background: T.card;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: "Отмена";
+            color: T.fg;
+            font-size: 17px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            clicked => { Prof.remote-connect-open = false; }
         }
     }
 }
