@@ -1,6 +1,6 @@
 // Профиль, настройки и «О приложении», сняты с мобильного клиента.
 
-import { Icons, Now, Sheet, QualityOption, T } from "common.slint";
+import { Icons, Now, RemoteServer, Sheet, QualityOption, T } from "common.slint";
 
 export global Prof {
     // 0 закрыт, 1 профиль, 2 настройки, 3 качество звука, 4 эквалайзер.
@@ -44,10 +44,14 @@ export global Prof {
     in-out property <bool> remote-connect-open;
     in-out property <string> remote-addr;
     in property <string> remote-error;
+    in property <bool> remote-scanning;
+    in property <[RemoteServer]> remote-found;
+    in property <string> remote-selected;
     callback remote-changed();
     callback remote-pair();
     callback remote-connect(string, string);
     callback remote-disconnect();
+    callback remote-scan();
 
     public function back() {
         if root.screen >= 3 {
@@ -626,7 +630,7 @@ component SettingsPage inherits Screen {
             title: Prof.remote-on ? "Отключиться от сервера" : "Подключиться к серверу";
             text: Prof.remote-on ? Prof.remote-server : (Prof.remote-addr == "" ? "Адрес и PIN" : Prof.remote-addr);
             clicked => {
-                if Prof.remote-on { Prof.remote-disconnect(); } else { Prof.remote-error = ""; Prof.remote-connect-open = true; }
+                if Prof.remote-on { Prof.remote-disconnect(); } else { Prof.remote-error = ""; Prof.remote-connect-open = true; Prof.remote-scan(); }
             }
         }
         Section { text: "Помощь и обратная связь"; }
@@ -933,123 +937,191 @@ export component LogoutSheet inherits Sheet {
 }
 
 export component RemoteConnectSheet inherits Sheet {
-    panel-height: 460px;
+    panel-height: 640px;
     panel-color: T.dark ? #141414 : #fff;
     open <=> Prof.remote-connect-open;
     property <string> pin;
     property <length> inner: min(root.width, 520px) - 32px;
 
-    Text {
-        y: 44px;
-        width: parent.width;
-        text: "Подключиться к серверу";
-        color: T.fg;
-        font-size: 22px;
-        font-weight: 700;
-        horizontal-alignment: center;
-    }
-    Text {
+    VerticalLayout {
         x: 16px;
-        y: 96px;
+        y: 40px;
         width: root.inner;
-        text: "Адрес сервера в локальной сети";
-        color: T.fg.with-alpha(0.48);
-        font-size: 13px;
-    }
-    Rectangle {
-        x: 16px;
-        y: 120px;
-        width: root.inner;
-        height: 50px;
-        border-radius: 12px;
-        background: T.card;
-        TextInput {
-            x: 12px;
-            width: parent.width - 24px;
-            height: parent.height;
-            text <=> Prof.remote-addr;
-            color: T.fg;
-            font-size: 17px;
-            vertical-alignment: center;
-            single-line: true;
-        }
-    }
-    Text {
-        x: 16px;
-        y: 186px;
-        width: root.inner;
-        text: "PIN с экрана сервера";
-        color: T.fg.with-alpha(0.48);
-        font-size: 13px;
-    }
-    Rectangle {
-        x: 16px;
-        y: 210px;
-        width: root.inner;
-        height: 50px;
-        border-radius: 12px;
-        background: T.card;
-        TextInput {
-            x: 12px;
-            width: 140px;
-            height: parent.height;
-            text <=> root.pin;
-            color: T.fg;
-            font-size: 17px;
-            vertical-alignment: center;
-            single-line: true;
-            input-type: InputType.number;
-        }
-    }
-    if Prof.remote-error != "": Text {
-        x: 16px;
-        y: 272px;
-        width: root.inner;
-        text: Prof.remote-error;
-        color: #e5484d;
-        font-size: 14px;
-        wrap: word-wrap;
-    }
-    Rectangle {
-        x: 16px;
-        y: 310px;
-        width: root.inner;
-        height: 50px;
-        border-radius: 25px;
-        background: #ffcc00;
+        spacing: 8px;
+        alignment: start;
+
         Text {
             width: parent.width;
-            height: parent.height;
-            text: "Подключиться";
-            color: #000;
-            font-size: 17px;
-            font-weight: 600;
+            text: "Подключиться к серверу";
+            color: T.fg;
+            font-size: 22px;
+            font-weight: 700;
             horizontal-alignment: center;
-            vertical-alignment: center;
         }
-        TouchArea {
-            clicked => { Prof.remote-connect(Prof.remote-addr, root.pin); }
-        }
-    }
-    Rectangle {
-        x: 16px;
-        y: 374px;
-        width: root.inner;
-        height: 50px;
-        border-radius: 25px;
-        background: T.card;
         Text {
             width: parent.width;
-            height: parent.height;
-            text: "Отмена";
-            color: T.fg;
-            font-size: 17px;
-            font-weight: 500;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+            text: Prof.remote-scanning
+                ? "Ищем серверы в сети…"
+                : Prof.remote-found.length == 0
+                    ? "В сети никого не нашли — введите адрес вручную"
+                    : "Найдены в сети";
+            color: T.fg.with-alpha(0.55);
+            font-size: 13px;
         }
-        TouchArea {
-            clicked => { Prof.remote-connect-open = false; }
+        if Prof.remote-found.length > 0: Flickable {
+            width: parent.width;
+            height: min(Prof.remote-found.length * 50px, 150px);
+            content-height: found.preferred-height;
+            found := VerticalLayout {
+                width: parent.width;
+                spacing: 4px;
+                alignment: start;
+                for server in Prof.remote-found: item := Rectangle {
+                    width: parent.width;
+                    height: 46px;
+                    border-radius: 10px;
+                    background: Prof.remote-selected == server.id ? T.strong.with-alpha(0.16) : T.card;
+                    property <string> meta: server.addr
+                        + (server.same-account ? " · тот же аккаунт" : "")
+                        + (server.last ? " · последний" : "")
+                        + (server.pin ? " · PIN" : "");
+                    Text {
+                        x: 12px;
+                        y: 5px;
+                        width: parent.width - 24px;
+                        text: server.name;
+                        color: T.fg;
+                        font-size: 15px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                    Text {
+                        x: 12px;
+                        y: 24px;
+                        width: parent.width - 24px;
+                        text: item.meta;
+                        color: T.fg.with-alpha(0.55);
+                        font-size: 12px;
+                        overflow: elide;
+                    }
+                    TouchArea {
+                        clicked => {
+                            Prof.remote-selected = server.id;
+                            Prof.remote-addr = server.addr;
+                            Prof.remote-error = "";
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            width: parent.width;
+            height: 36px;
+            border-radius: 10px;
+            background: T.dark ? #242424 : #ececec;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: "Обновить список";
+                color: T.fg;
+                font-size: 14px;
+                font-weight: 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                clicked => { Prof.remote-scan(); }
+            }
+        }
+        Text {
+            width: parent.width;
+            text: "Адрес сервера в локальной сети";
+            color: T.fg.with-alpha(0.48);
+            font-size: 13px;
+        }
+        Rectangle {
+            width: parent.width;
+            height: 46px;
+            border-radius: 12px;
+            background: T.dark ? #242424 : #ececec;
+            TextInput {
+                x: 12px;
+                width: parent.width - 24px;
+                height: parent.height;
+                text <=> Prof.remote-addr;
+                color: T.fg;
+                font-size: 17px;
+                vertical-alignment: center;
+                single-line: true;
+            }
+        }
+        Text {
+            width: parent.width;
+            text: "PIN с экрана сервера";
+            color: T.fg.with-alpha(0.48);
+            font-size: 13px;
+        }
+        Rectangle {
+            width: parent.width;
+            height: 46px;
+            border-radius: 12px;
+            background: T.dark ? #242424 : #ececec;
+            TextInput {
+                x: 12px;
+                width: parent.width - 24px;
+                height: parent.height;
+                text <=> root.pin;
+                color: T.fg;
+                font-size: 17px;
+                vertical-alignment: center;
+                single-line: true;
+                input-type: InputType.number;
+            }
+        }
+        if Prof.remote-error != "": Text {
+            width: parent.width;
+            text: Prof.remote-error;
+            color: #e5484d;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        Rectangle {
+            width: parent.width;
+            height: 50px;
+            border-radius: 25px;
+            background: #ffcc00;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: "Подключиться";
+                color: #000;
+                font-size: 17px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                clicked => { Prof.remote-connect(Prof.remote-addr, root.pin); }
+            }
+        }
+        Rectangle {
+            width: parent.width;
+            height: 50px;
+            border-radius: 25px;
+            background: T.dark ? #242424 : #ececec;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: "Отмена";
+                color: T.fg;
+                font-size: 17px;
+                font-weight: 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                clicked => { Prof.remote-connect-open = false; }
+            }
         }
     }
 }

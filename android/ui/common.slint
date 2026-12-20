@@ -64,6 +64,17 @@ export struct Row {
     explicit: bool,
 }
 
+/// Сервер удалённого управления, найденный в локальной сети.
+export struct RemoteServer {
+    id: string,
+    name: string,
+    addr: string,
+    os: string,
+    pin: bool,
+    same-account: bool,
+    last: bool,
+}
+
 /// Карточка исполнителя под плеером.
 export struct ArtistCard {
     name: string,

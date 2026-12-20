@@ -10,6 +10,7 @@ use std::time::Duration;
 use serde_json::json;
 use yamusic_core::api::Track;
 use yamusic_core::player::{Repeat, Source, Status};
+use yamusic_core::remote::mdns;
 use yamusic_core::remote::proto::{EqState, WireCmd, WireState};
 use yamusic_core::remote::server::{self, CmdOutcome, Handler, ProxyReq, ProxyResp, ServerCfg};
 
@@ -126,6 +127,7 @@ fn main() {
         handler,
     )
     .expect("сервер");
+    let _advert = mdns::Advert::start("Демо-сервер", server.id(), "linux", server.port(), true);
     let pin = server.open_pairing();
     println!("PIN={pin} port={}", server.port());
     loop {

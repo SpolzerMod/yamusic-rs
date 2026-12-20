@@ -477,7 +477,7 @@ impl Ctx {
                     addr: f.addr.clone().into(),
                     os: f.os.into(),
                     pin: f.pin,
-                    same_account: own_acc.as_deref() == accs.get(&f.addr).map(String::as_str),
+                    same_account: own_acc.is_some() && own_acc.as_deref() == accs.get(&f.addr).map(String::as_str),
                     last: f.addr == last,
                 })
                 .collect();

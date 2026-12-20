@@ -150,7 +150,7 @@ component LoginScreen inherits Rectangle {
                     font-weight: 500;
                 }
                 remote-ta := TouchArea {
-                    clicked => { Prof.remote-error = ""; Prof.remote-connect-open = true; }
+                    clicked => { Prof.remote-error = ""; Prof.remote-connect-open = true; Prof.remote-scan(); }
                 }
             }
         }

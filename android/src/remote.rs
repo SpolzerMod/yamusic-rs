@@ -4,11 +4,13 @@
 //! своего аудио-движка нет. Сервер поднимается после входа в аккаунт, если включён в настройках.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use slint::{ComponentHandle, SharedString};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use yamusic_core::api::Api;
 use yamusic_core::config::{self, log, Config};
 use yamusic_core::player::Player;
@@ -19,7 +21,7 @@ use yamusic_core::remote::server::{self, ServerCfg, ServerHandle};
 use yamusic_core::remote::session::Session;
 use yamusic_core::remote::store::{self, KnownServer, Store};
 
-use crate::{sys, toast, App, Prof, UI};
+use crate::{now, sys, toast, App, Prof, RemoteServer, UI};
 
 struct State {
     server: Option<Arc<ServerHandle>>,
@@ -65,6 +67,9 @@ pub fn bind(ui: &App) {
     p.set_remote_enabled(cfg.remote.enabled);
     p.set_remote_discoverable(cfg.remote.discoverable);
     p.set_remote_addr(last_addr(&cfg).into());
+    p.set_remote_scanning(false);
+    p.set_remote_found(ModelRc::from(Rc::new(VecModel::<RemoteServer>::default())));
+    p.set_remote_selected(SharedString::new());
 
     let weak = ui.as_weak();
     p.on_remote_changed(move || {
@@ -105,6 +110,8 @@ pub fn bind(ui: &App) {
     });
 
     p.on_remote_disconnect(|| disconnect());
+
+    p.on_remote_scan(|| scan());
 }
 
 /// Вызывается после входа в аккаунт (локальный режим): можно поднимать сервер.
@@ -304,6 +311,67 @@ fn connect(ui: &App, addr: &str, pin: &str) {
                 }
                 Err(e) => ui.global::<Prof>().set_remote_error(e.into()),
             }
+        });
+    });
+}
+
+/// Ищет серверы в сети и сортирует: последний, тот же аккаунт, потом по времени.
+fn scan() {
+    with_prof(|p| {
+        p.set_remote_scanning(true);
+        p.set_remote_selected(SharedString::new());
+        p.set_remote_found(ModelRc::from(Rc::new(VecModel::<RemoteServer>::default())));
+    });
+    let own_acc = {
+        let uid = now::uid();
+        (!uid.is_empty()).then(|| store::acc_hash(&uid))
+    };
+    let own_id = STATE.with(|s| s.borrow().server.as_ref().map(|s| s.id().to_string()));
+    let last = last_addr(&Config::load());
+    let known: HashMap<String, u64> = Store::open(&remote_dir())
+        .map(|s| s.known().servers.into_iter().map(|s| (s.addr, s.last_seen)).collect())
+        .unwrap_or_default();
+    std::thread::spawn(move || {
+        let mut found = mdns::discover(Duration::from_secs(2));
+        found.retain(|f| Some(&f.id) != own_id.as_ref());
+        // Хеш аккаунта есть только в ответе hello внутри TLS: спрашиваем каждый сервер.
+        let (tx, rx) = std::sync::mpsc::channel();
+        for item in &found {
+            let addr = item.addr.clone();
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let acc = yamusic_core::remote::client::hello(&addr).ok().and_then(|h| h.acc);
+                let _ = tx.send((addr, acc));
+            });
+        }
+        drop(tx);
+        let deadline = std::time::Instant::now() + Duration::from_millis(1500);
+        let mut accs: HashMap<String, String> = HashMap::new();
+        while std::time::Instant::now() < deadline {
+            if let Ok((addr, Some(acc))) = rx.recv_timeout(Duration::from_millis(100)) {
+                accs.insert(addr, acc);
+            }
+        }
+        let mut list: Vec<RemoteServer> = found
+            .into_iter()
+            .map(|f| RemoteServer {
+                id: f.id.into(),
+                name: f.name.into(),
+                addr: f.addr.clone().into(),
+                os: f.os.into(),
+                pin: f.pin,
+                same_account: own_acc.is_some() && own_acc.as_deref() == accs.get(&f.addr).map(String::as_str),
+                last: f.addr == last,
+            })
+            .collect();
+        list.sort_by_key(|s| {
+            (!s.last, !s.same_account, std::cmp::Reverse(*known.get(s.addr.as_str()).unwrap_or(&0)), s.name.clone())
+        });
+        let _ = slint::invoke_from_event_loop(move || {
+            with_prof(|p| {
+                p.set_remote_scanning(false);
+                p.set_remote_found(ModelRc::from(Rc::new(VecModel::from(list))));
+            });
         });
     });
 }
