@@ -296,6 +296,9 @@ fn web_loop(inner: Arc<Inner>, listener: TcpListener) {
     while !inner.stop.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((sock, peer)) => {
+                // На Windows принятый сокет наследует nonblocking от слушателя, а у нас
+                // таймауты через SO_RCVTIMEO и чтение должно блокироваться.
+                let _ = sock.set_nonblocking(false);
                 if !addr::is_local(peer.ip()) {
                     crate::config::log(format!("remote: веб-отказ {peer}: адрес не локальный"));
                     continue;
@@ -319,6 +322,9 @@ fn accept_loop(inner: Arc<Inner>, listener: TcpListener) {
     while !inner.stop.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((sock, peer)) => {
+                // На Windows принятый сокет наследует nonblocking от слушателя, а у нас
+                // таймауты через SO_RCVTIMEO и чтение должно блокироваться.
+                let _ = sock.set_nonblocking(false);
                 if !addr::is_local(peer.ip()) {
                     crate::config::log(format!("remote: отказ {peer}: адрес не локальный"));
                     continue;
