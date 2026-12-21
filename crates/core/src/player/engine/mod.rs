@@ -207,6 +207,7 @@ impl Engine {
 
     fn reset(&mut self) {
         self.stop_audio();
+        self.release_output();
         self.gen += 1;
         self.wave.reset(self.api.clone(), &self.bg);
         self.q.reset();
@@ -511,18 +512,7 @@ impl Engine {
                     l.stop();
                     l.pause = true;
                 }
-                self.fading = None;
-                #[cfg(target_os = "android")]
-                {
-                    if self.loaded {
-                        self.held_pos = Some(self.pos());
-                    }
-                    self.audio = None;
-                }
-                #[cfg(not(target_os = "android"))]
-                if let Some(sink) = self.sink() {
-                    sink.pause();
-                }
+                self.release_output();
                 self.publish_soon();
             }
             Cmd::Next => {

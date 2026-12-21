@@ -37,6 +37,10 @@ impl Engine {
         self.loaded = false;
         self.wave.listen = None;
         self.current_buf = None;
+        // Кроссфейд ещё доигрывает предыдущий поток на этой же карте.
+        if self.fade_in.is_zero() && self.fading.is_none() {
+            self.release_output();
+        }
         let Some(t) = self.q.current.clone() else { return };
         self.wave.begin_listen(&self.q.source, &self.uid, &t, false, false);
         self.feedback("trackStarted", Some(&t), None);
@@ -148,6 +152,7 @@ impl Engine {
             self.play_from_queue();
         } else {
             self.sh().loading = false;
+            self.release_output();
         }
     }
 }
