@@ -240,11 +240,7 @@ export component ClassicPlayer inherits Rectangle {
             font-family: Classic.font;
             font-size: 12px;
             font-weight: 600;
-            color: root.ink.with-alpha(self.has-hover ? 0.7 : 1);
-            clicked => {
-                if root.big { App.fullscreen = false; }
-                App.open-current-artist(0);
-            }
+            color: root.ink;
         }
         PlayerButton {
             x: root.text-x + parent.text-w + 16px;

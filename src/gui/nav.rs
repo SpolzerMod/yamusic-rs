@@ -193,7 +193,7 @@ impl Ctx {
                 self.st.borrow_mut().browse.grid_titles.entry(target.to_string()).or_insert_with(|| title.to_string());
                 self.navigate(Page::Grid, Some(target.to_string()), true);
             }
-            "artist" => self.navigate(Page::Artist, Some(target.to_string()), true),
+            "artist" if !arg.is_empty() => self.navigate(Page::Artist, Some(target.to_string()), true),
             // Подборка — сетка её плейлистов; заголовок, пока грузится, — с карточки.
             "tag" | "post" => {
                 self.st.borrow_mut().browse.grid_titles.insert(target.to_string(), title.to_string());

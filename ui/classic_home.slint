@@ -508,8 +508,7 @@ export component FeedTrack inherits Rectangle {
         overflow: elide;
         font-family: Classic.font;
         font-size: 14px;
-        color: self.has-hover ? Classic.fg : Classic.gray;
-        clicked => { App.row-open-artist(root.block, root.index, 0); }
+        color: Classic.gray;
     }
     if !hot: ClassicLabel {
         x: root.width - 48.4px;

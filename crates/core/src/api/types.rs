@@ -548,7 +548,11 @@ fn artists_of(v: &Value) -> Vec<Named> {
 fn named(x: &Value) -> Option<Named> {
     // `decomposed` приходит парами «разделитель, исполнитель»: берётся исполнитель после строки.
     let decomposed = x.get("decomposed").and_then(|d| d.as_array()).map(|d| {
-        d.windows(2).filter(|w| w[0].is_string()).filter_map(|w| named(&w[1])).collect()
+        d.windows(2)
+            .filter(|w| w[0].is_string())
+            .filter_map(|w| named(&w[1]))
+            .filter(|a| !a.id.is_empty())
+            .collect()
     });
     Some(Named {
         id: s(x.get("id")).unwrap_or_default(),
@@ -596,7 +600,10 @@ pub fn parse_track(v: &Value) -> Option<Track> {
     let id = s(v.get("id"))?;
     let title = v.get("title")?.as_str()?.to_string();
     let version = str_of(v, "version");
-    let artist_list = artists_of(v);
+    let all_artists = artists_of(v);
+    let artists = join_names(&all_artists);
+    // У загруженных пользователем треков у исполнителя нет id: имя показываем, но перехода нет.
+    let artist_list = all_artists.into_iter().filter(|a| !a.id.is_empty()).collect();
     let album = v.get("albums").and_then(|a| a.as_array()).and_then(|a| a.first());
     let li = v.get("lyricsInfo");
     let flag = |k: &str| li.and_then(|l| l.get(k)).and_then(|x| x.as_bool()).unwrap_or(false);
@@ -607,7 +614,7 @@ pub fn parse_track(v: &Value) -> Option<Track> {
         album_id: album.and_then(|a| s(a.get("id"))),
         title,
         version,
-        artists: join_names(&artist_list),
+        artists,
         artist_list,
         duration_ms: v.get("durationMs").and_then(|d| d.as_u64()).unwrap_or(0),
         cover: v.get("coverUri").and_then(|c| c.as_str()).map(String::from),
@@ -1154,6 +1161,26 @@ mod tests {
         let parts: Vec<&str> = t.artist_list[0].decomposed.iter().map(|a| a.name.as_str()).collect();
         assert_eq!(parts, ["B"]);
         assert!(t.artist_list[1].decomposed.is_empty());
+    }
+
+    #[test]
+    fn ugc_track_artist_without_id() {
+        let t = parse_track(&json!({
+            "id": "10:20",
+            "title": "Свой трек",
+            "artists": [{"name": "Автор"}, {"id": "", "name": "Гость"}]
+        }))
+        .unwrap();
+        assert_eq!(t.artists, "Автор, Гость");
+        assert!(t.artist_list.is_empty());
+
+        let d = parse_track(&json!({
+            "id": 1,
+            "title": "B",
+            "artists": [{"id": 3, "name": "A & B", "decomposed": [" & ", {"name": "Без id"}]}]
+        }))
+        .unwrap();
+        assert!(d.artist_list[0].decomposed.is_empty());
     }
 
     #[test]
