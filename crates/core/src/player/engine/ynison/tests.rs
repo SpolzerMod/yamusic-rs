@@ -316,6 +316,23 @@ fn remote_repeat_does_not_reload_or_seek_to_old_status() {
 }
 
 #[test]
+fn local_pause_while_remote_track_loads_is_published() {
+    let mut e = engine();
+    let (session, updates, _events) = Session::channel();
+    e.ynison.session = Some(session);
+    e.q.current = Some(track(1));
+    e.ynison.remote_load = Some(e.gen);
+    e.paused = false;
+    e.cmd(Cmd::PlayPause);
+    assert!(e.paused && updates.try_recv().is_err());
+    let buf = Buf::from_bytes(include_bytes!("../../../../tests/fixtures/silence.mp3"));
+    let src = Decoded::open(buf.reader()).unwrap();
+    e.play_loaded((buf, src, "MP3".into()));
+    let (_, Update::Queue(now)) = updates.try_recv().unwrap() else { panic!() };
+    assert!(now.playback.paused);
+}
+
+#[test]
 fn remote_pause_and_handoff_do_not_echo_or_write_on_leave() {
     let mut e = engine();
     let (session, updates, events) = Session::channel();

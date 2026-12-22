@@ -39,6 +39,7 @@ impl Ynison {
     pub fn cancel_remote(&mut self) {
         self.remote_request += 1;
         self.remote_pending = false;
+        self.remote_load = None;
     }
 
     pub fn reset(&mut self) {
