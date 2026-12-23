@@ -1,6 +1,6 @@
 #!/bin/bash
 # Собирает .app и .dmg из уже собранного yamusic-rs (target/release/yamusic-rs).
-# Значок .icns собирается из icons/app.svg (через qlmanage и sips; запасной вариант —
+# Значок .icns собирается из icons/app.svg (через sips; запасной вариант —
 # packaging/icons/*.png). Подпись: Developer ID, если задан MACOS_SIGN_IDENTITY, иначе
 # ad-hoc. Нотаризация включается, если задан MACOS_NOTARY_PROFILE (связка ключей нотаризации).
 # Результат: target/macos/yamusic-rs-<arch>.dmg и target/macos/Yamusic-rs.app.
@@ -33,11 +33,13 @@ rm -rf "$ICONSET"
 mkdir -p "$ICONSET"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP" "$ICONSET"' EXIT
-qlmanage -t -s 1024 -o "$TMP" icons/app.svg >/dev/null 2>&1 || true
+# qlmanage рисует SVG с белым непрозрачным фоном, а sips сохраняет прозрачность.
+sips -s format png icons/app.svg --out "$TMP/app.svg.png" >/dev/null 2>&1 || true
 SRC="$TMP/app.svg.png"
 if [ -f "$SRC" ]; then
-  for s in 16 32 64 128 256 512 1024; do
-    sips -z "$s" "$s" "$SRC" --out "$TMP/${s}.png" >/dev/null
+  sips -z 1024 1024 "$SRC" --out "$TMP/1024.png" >/dev/null
+  for s in 16 32 64 128 256 512; do
+    sips -z "$s" "$s" "$TMP/1024.png" --out "$TMP/${s}.png" >/dev/null
   done
 else
   cp packaging/icons/16.png "$TMP/16.png"
