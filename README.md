@@ -131,6 +131,18 @@ Windows 11, Core i3-13100, 2560×1440 с масштабом 125%, окно 1280�
 
 </details>
 
+### macOS
+
+Скачайте [`yamusic-rs-arm64.dmg`](https://github.com/SpolzerMod/yamusic-rs/releases/latest/download/yamusic-rs-arm64.dmg),
+откройте и перетащите «Яндекс Музыка RS» в «Программы». Сборка подписана ad-hoc, поэтому при первом
+запуске macOS может попросить разрешить приложение в «Системные настройки → Конфиденциальность и
+безопасность». Вход — по коду на [ya.ru/device](https://ya.ru/device). Значок живёт в строке меню,
+медиаклавиши и пункт «Сейчас играет» работают через систему.
+
+Настройки лежат в `~/Library/Application Support/yamusic-rs`, кэш — в `~/Library/Caches/yamusic-rs`,
+токен — в связке ключей macOS (Keychain). Удалить: выключить автозапуск в настройках и выбросить
+приложение в корзину.
+
 ### Android
 
 Скачайте [`yamusic-rs-arm64-v8a.apk`](https://github.com/SpolzerMod/yamusic-rs/releases/latest/download/yamusic-rs-arm64-v8a.apk)
@@ -149,7 +161,7 @@ Windows 11, Core i3-13100, 2560×1440 с масштабом 125%, окно 1280�
 | Аврора ОС | Неофициальная сборка от [danilvoe](https://github.com/danilvoe/yamusic-rs/releases), мы её не проверяем. |
 | Windows на ARM | Должна работать через эмуляцию x64, не проверялась. |
 | Windows 7 и 8.1 | Не поддерживается: текущий Rust под них не собирает. |
-| macOS | Не планируется. |
+| **macOS** 13+ Apple Silicon | Сборка `.dmg`; Apple Silicon (arm64), подпись ad-hoc. |
 
 Шрифты и иконки RS берёт из установленного официального приложения, а если его нет — один раз
 скачивает с music.yandex.ru.
@@ -159,7 +171,7 @@ Windows 11, Core i3-13100, 2560×1440 с масштабом 125%, окно 1280�
 #### Это безопасно? Куда уходит мой токен?
 
 Пароль приложение не видит: вход идёт по коду через ya.ru/device. Токен хранится зашифрованным
-(DPAPI на Windows, связка ключей на Linux) и уходит только на `yandex.ru` и `yandex.net`. Ещё
+(DPAPI на Windows, связка ключей на Linux, Keychain на macOS) и уходит только на `yandex.ru` и `yandex.net`. Ещё
 приложение ходит на GitHub за обновлениями и в Discord на этом же компьютере, если включён статус.
 Телеметрии нет. Подробности и как отозвать токен — в [SECURITY.md](SECURITY.md#как-устроена-защита).
 
@@ -225,7 +237,7 @@ cargo run-fast
 Подробно — в [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - `crates/core` — ядро без интерфейса: API Яндекса, плеер, звук, кэш и настройки;
-- `src/` и `ui/` — окно для Windows и Linux;
+- `src/` и `ui/` — окно для Windows, Linux и macOS;
 - `android/` — оболочка для Android.
 
 Интерфейс не рисовали на глаз: цвета и размеры сняты из CSS оригинала скриптами в `tools/`, новые

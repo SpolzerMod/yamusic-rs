@@ -322,11 +322,16 @@ pub(super) fn set_modifiers(m: ModifiersState) {
     MODS.set(m);
 }
 
-/// Латинская буква под клавишей при зажатом Ctrl: Slint узнаёт Ctrl+C, Ctrl+V и другие по тексту,
-/// а в русской раскладке текст кириллический.
+/// Латинская буква под клавишей при зажатом основном модификаторе (Ctrl на Windows и Linux,
+/// Cmd на macOS): Slint узнаёт Cmd+C, Cmd+V и другие по тексту, а в русской раскладке текст
+/// кириллический. В winit Cmd на macOS — это `super_key`, а physical Ctrl — `control_key`;
+/// дальше Slint сам меняет их местами (Cmd → Control), поэтому событию с латинской буквой
+/// хватает уже отслеженного им модификатора.
 pub(super) fn ctrl_letter(code: KeyCode) -> Option<char> {
     let mods = MODS.get();
-    if !mods.control_key() || mods.alt_key() || mods.super_key() {
+    let primary = if cfg!(target_os = "macos") { mods.super_key() } else { mods.control_key() };
+    let secondary = if cfg!(target_os = "macos") { mods.control_key() } else { mods.super_key() };
+    if !primary || mods.alt_key() || secondary {
         return None;
     }
     let letters = [

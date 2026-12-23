@@ -130,6 +130,18 @@ Remove it with `apt remove` or `dnf remove`. Settings are in `~/.config/yamusic-
 
 </details>
 
+### macOS
+
+Download [`yamusic-rs-arm64.dmg`](https://github.com/SpolzerMod/yamusic-rs/releases/latest/download/yamusic-rs-arm64.dmg),
+open it and drag "Яндекс Музыка RS" into Applications. The build is ad-hoc signed, so on first launch
+macOS may ask to allow it in "System Settings → Privacy & Security". Sign-in is the same code at
+[ya.ru/device](https://ya.ru/device). The icon lives in the menu bar, media keys and Now Playing work
+through the system.
+
+Settings are in `~/Library/Application Support/yamusic-rs`, cache in `~/Library/Caches/yamusic-rs`,
+the token in the macOS Keychain. To uninstall: turn off autostart in settings and move the app to the
+Trash.
+
 ### Android
 
 Download [`yamusic-rs-arm64-v8a.apk`](https://github.com/SpolzerMod/yamusic-rs/releases/latest/download/yamusic-rs-arm64-v8a.apk)
@@ -148,7 +160,7 @@ the notification. New versions show up in the profile, the APK installs over the
 | Aurora OS | Unofficial build by [danilvoe](https://github.com/danilvoe/yamusic-rs/releases), not tested by us. |
 | Windows on ARM | Should work through x64 emulation, not tested. |
 | Windows 7 and 8.1 | Not supported: current Rust doesn't build for them. |
-| macOS | Not planned. |
+| **macOS** 13+ Apple Silicon | `.dmg` build; Apple Silicon (arm64), ad-hoc signed. |
 
 RS takes fonts and icons from the installed official app, or downloads them once from
 music.yandex.ru.
@@ -158,7 +170,7 @@ music.yandex.ru.
 #### Is it safe? Where does my token go?
 
 The app never sees your password: you sign in with a code at ya.ru/device. The token is stored
-encrypted (DPAPI on Windows, the keyring on Linux) and only goes to `yandex.ru` and `yandex.net`.
+encrypted (DPAPI on Windows, the keyring on Linux, Keychain on macOS) and only goes to `yandex.ru` and `yandex.net`.
 Besides that the app talks to GitHub for updates and to Discord on the same computer if the status
 is on. No telemetry. Details and how to revoke the token are in [SECURITY.md](SECURITY.md).
 
@@ -225,7 +237,7 @@ You need Rust 1.95+, Build Tools with C++ on Windows, a C compiler and library h
 Details are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - `crates/core` — the core without UI: Yandex API, player, audio, cache and settings;
-- `src/` and `ui/` — the window for Windows and Linux;
+- `src/` and `ui/` — the window for Windows, Linux and macOS;
 - `android/` — the Android shell.
 
 The UI isn't drawn by eye: colours and sizes are taken from the original's CSS by scripts in

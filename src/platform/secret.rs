@@ -142,8 +142,62 @@ mod keyring {
     }
 }
 
+/// Секрет в связке ключей macOS: generic password с сервисом приложения и аккаунтом по имени.
+/// Сервис произвольный (в ключе нет настроек, ничего другого не хранится), связка разделяет
+/// сервисами программы и аккаунтами.
+///
+/// Сервис намеренно один и тот же для всех секретов: смена сервиса не даст функции считывать
+/// старые записи.
+#[cfg(target_os = "macos")]
+mod keychain {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    /// Сервис generic-password в связке. Не совпадает ни с чем уменьшенным и ничего не сообщает.
+    const SERVICE: &str = "ru.yamusic-rs";
+
+    /// Что уже лежит в связке: те же значения повторно не пишем.
+    static STORED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+    fn cached(f: impl FnOnce(&mut HashMap<String, String>)) {
+        f(STORED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new));
+    }
+
+    pub fn store(name: &str, secret: &str) -> bool {
+        let mut same = false;
+        cached(|m| same = m.get(name).is_some_and(|v| v == secret));
+        if same {
+            return true;
+        }
+        let saved = security_framework::passwords::set_generic_password(SERVICE, name, secret.as_bytes()).is_ok();
+        if saved {
+            cached(|m| {
+                m.insert(name.into(), secret.into());
+            });
+        }
+        saved
+    }
+
+    pub fn load(name: &str) -> Option<String> {
+        let bytes = security_framework::passwords::generic_password(security_framework::passwords::PasswordOptions::new_generic_password(SERVICE, name)).ok()?;
+        let secret = String::from_utf8(bytes).ok()?;
+        cached(|m| {
+            m.insert(name.into(), secret.clone());
+        });
+        Some(secret)
+    }
+
+    pub fn remove(name: &str) {
+        let mut known = false;
+        cached(|m| known = m.remove(name).is_some());
+        if known {
+            let _ = security_framework::passwords::delete_generic_password(SERVICE, name);
+        }
+    }
+}
+
 /// Префикс в config.json: секрет лежит в связке ключей, а не рядом.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const IN_KEYRING: &str = "keyring:";
 
 /// Спрятать секрет для хранения в конфиге. `name` различает секреты в связке ключей Linux,
@@ -158,8 +212,12 @@ pub fn seal(name: &str, plain: &str) -> Option<String> {
     {
         keyring::store(name, plain).then(|| format!("{IN_KEYRING}{name}"))
     }
+    #[cfg(target_os = "macos")]
+    {
+        keychain::store(name, plain).then(|| format!("{IN_KEYRING}{name}"))
+    }
     // Android: config.json и так лежит в личной папке приложения, другим приложениям её не прочесть.
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = (name, plain);
         None
@@ -177,7 +235,11 @@ pub fn open(sealed: &str) -> Option<String> {
     {
         keyring::load(sealed.trim().strip_prefix(IN_KEYRING)?)
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        keychain::load(sealed.trim().strip_prefix(IN_KEYRING)?)
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = sealed;
         None
@@ -188,7 +250,9 @@ pub fn open(sealed: &str) -> Option<String> {
 pub fn forget(name: &str) {
     #[cfg(target_os = "linux")]
     keyring::remove(name);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    keychain::remove(name);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let _ = name;
 }
 

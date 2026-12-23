@@ -123,7 +123,7 @@ pub(super) fn sync_titlebar(ui: &AppWindow) {
     let _ = ui;
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn frame(ui: &AppWindow) -> sys::Frame {
     let app = ui.global::<App>();
     match (app.get_mini(), app.get_classic()) {
@@ -152,9 +152,9 @@ fn after_window_mode_change(ui: &AppWindow) {
 }
 
 fn window_maximized(w: &slint::Window) -> bool {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     { sys::is_maximized(w) }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     { w.is_maximized() }
 }
 
@@ -261,7 +261,7 @@ pub(super) fn reveal(ui: &AppWindow) {
         return;
     }
     finish_reveal(ui.as_weak(), first, 0);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     platform::tray::refresh();
 }
 
@@ -641,7 +641,7 @@ fn install_media(ui: &AppWindow, player: &Player) {
     });
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn install_tray(ui: &AppWindow, player: &Player) {
     let weak = ui.as_weak();
     let p = player.clone();
@@ -660,7 +660,7 @@ fn install_tray(ui: &AppWindow, player: &Player) {
                         } else {
                             ui.window().set_minimized(true);
                         }
-                        #[cfg(target_os = "linux")]
+                        #[cfg(any(target_os = "linux", target_os = "macos"))]
                         {
                             sys::hide(ui.window());
                             sys::trim_memory();
@@ -736,7 +736,7 @@ pub(super) fn bind_window(ui: &AppWindow, places: &Rc<Places>, player: &Player) 
             }
             // KWin в ответ на set_maximized(false) присылает текущий размер и перебивает размер плашки.
             w.set_maximized(false);
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             sys::set_frame(w, frame(&ui));
             // Slint обновит ограничения размера только на следующем кадре, а Windows без этого не даст ужать окно.
             w.with_winit_window(|ww| {
@@ -780,7 +780,7 @@ pub(super) fn bind_window(ui: &AppWindow, places: &Rc<Places>, player: &Player) 
             if window_maximized(w) {
                 w.set_maximized(false);
             }
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             sys::set_frame(w, frame(&ui));
             w.with_winit_window(|ww| {
                 ww.set_decorations(app.get_system_frame());
@@ -875,7 +875,7 @@ pub(super) fn bind_window(ui: &AppWindow, places: &Rc<Places>, player: &Player) 
                     if sys::created(ui.window()) {
                         sys::hide(ui.window());
                         sys::trim_memory();
-                        #[cfg(target_os = "linux")]
+                        #[cfg(any(target_os = "linux", target_os = "macos"))]
                         platform::tray::refresh();
                         return;
                     }
@@ -883,7 +883,7 @@ pub(super) fn bind_window(ui: &AppWindow, places: &Rc<Places>, player: &Player) 
             }
             quit();
         });
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         install_tray(ui, player);
     }
     #[cfg(not(windows))]
@@ -985,7 +985,7 @@ pub(super) fn bind_window(ui: &AppWindow, places: &Rc<Places>, player: &Player) 
     let tick = Timer::default();
     tick.start(TimerMode::Repeated, Duration::from_millis(250), || {
         with_ctx(|c| c.sync_player());
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         platform::tray::refresh();
     });
     // Строки текста переключаются точнее, чем раз в 250 мс.
