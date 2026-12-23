@@ -230,10 +230,11 @@ export component AccountMenu inherits Rectangle {
 component SettingItem inherits Rectangle {
     in property <string> title;
     in property <string> desc;
+    in property <string> desc2;
     in property <bool> toggle;
     in property <bool> on;
     callback clicked;
-    height: toggle ? (desc != "" ? 42px : 24px) : (desc != "" ? 54px : 32px);
+    height: toggle ? (desc != "" ? 42px : 24px) : (desc2 != "" ? 72px : desc != "" ? 54px : 32px);
     property <length> ty: toggle ? 0px : 4px;
     Label {
         x: 0;
@@ -257,8 +258,25 @@ component SettingItem inherits Rectangle {
         font-weight: 500;
         color: Theme.controls-color-primary-text-enabled;
     }
+    if desc2 != "": Label {
+        x: 0;
+        y: ty + 46px;
+        width: parent.width - 40px;
+        height: 18px;
+        text: desc2;
+        overflow: elide;
+        font-size: 12px;
+        font-weight: 500;
+        color: Theme.controls-color-primary-text-enabled;
+    }
     if toggle: Toggle { x: parent.width - 32px; on: on; }
-    if !toggle: Icon { x: parent.width - 24px; source: Icons.arrow-right; size: 24px; colorize: Theme.controls-color-primary-text-enabled; }
+    if !toggle: Icon {
+        x: parent.width - 24px;
+        y: desc2 != "" ? (parent.height - 24px) / 2 : 0;
+        source: Icons.arrow-right;
+        size: 24px;
+        colorize: Theme.controls-color-primary-text-enabled;
+    }
     TouchArea {
         mouse-cursor: MouseCursor.pointer;
         clicked => { root.clicked(); }
@@ -495,8 +513,9 @@ export component SettingsPage inherits Rectangle {
                 SettingItem { title: T.t("Книги и подкасты"); toggle: true; on: !App.hide-nav-nonmusic; clicked => { App.setting("nav-nonmusic"); } }
             }
             SettingItem {
-                title: T.t("Эквалайзер");
-                desc: App.eq-on ? T.t("Включен") : T.t("Выключен");
+                title: T.t("Настройки звука");
+                desc: App.eq-on ? T.t("Эквалайзер включен") : T.t("Эквалайзер выключен");
+                desc2: T.t("Качество звучания") + ": " + (App.quality == 0 ? T.t("Превосходное") : App.quality == 1 ? T.t("Оптимальное") : T.t("Экономичное"));
                 clicked => { App.eq-open = true; }
             }
             VerticalLayout {
