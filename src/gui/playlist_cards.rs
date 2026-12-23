@@ -57,14 +57,13 @@ impl Ctx {
 
     fn playlist_card_state(&self, target: &str) -> PlaylistCardState {
         let st = self.st.borrow();
-        // Трейлера у подкаста и книги нет: в меню альбома оригинала он только у музыки
-        // (модуль 95756), на карточке — при `trailer.available`, а у них он false.
-        if let Some((id, _)) = album_parts(target) {
+        // Трейлера у подкаста, книги и сказки нет; у музыкального альбома кнопка и пункт меню есть.
+        if let Some((id, kind)) = album_parts(target) {
             return PlaylistCardState {
                 pinned: st.collection.pins.iter().any(|p| p.target.strip_prefix("album:") == Some(id)),
                 liked: st.collection.liked_albums.contains(id),
                 can_like: !st.uid.is_empty(),
-                trailer: false,
+                trailer: !is_nonmusic(kind),
             };
         }
         PlaylistCardState {
@@ -88,7 +87,11 @@ impl Ctx {
                         self.toggle_album_like(id, kind, title, cover.as_deref());
                     }
                 }
-                PlaylistCardAction::Trailer => {}
+                PlaylistCardAction::Trailer => {
+                    if !is_nonmusic(kind) {
+                        self.play_trailer(format!("albums/{id}"));
+                    }
+                }
                 PlaylistCardAction::Menu => self.open_playlist_card_menu(target, title, x, y),
             }
             return;
@@ -274,5 +277,15 @@ mod tests {
         assert_eq!(card_target("album:123", "single"), "album:123:single");
         assert_eq!(card_target("artist:5", ""), "artist:5");
         assert_eq!(card_target("tag:rock", ""), "");
+    }
+
+    #[test]
+    fn album_trailer_only_for_music() {
+        assert!(!is_nonmusic(""));
+        assert!(!is_nonmusic("single"));
+        assert!(!is_nonmusic("compilation"));
+        assert!(is_nonmusic("podcast"));
+        assert!(is_nonmusic("audiobook"));
+        assert!(is_nonmusic("fairy-tale"));
     }
 }
