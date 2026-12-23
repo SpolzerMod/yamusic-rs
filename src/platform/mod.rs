@@ -3,16 +3,20 @@
 pub mod discord;
 #[cfg(target_os = "linux")]
 pub mod mpris;
+#[cfg(target_os = "macos")]
+pub mod nowplaying;
 pub mod secret;
 #[cfg(windows)]
 pub mod smtc;
 #[cfg_attr(windows, path = "sys/windows.rs")]
 #[cfg_attr(target_os = "linux", path = "sys/linux.rs")]
+#[cfg_attr(target_os = "macos", path = "sys/macos.rs")]
 pub mod sys;
 #[cfg(windows)]
 pub mod thumbbar;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[cfg_attr(target_os = "linux", path = "tray_linux.rs")]
+#[cfg_attr(target_os = "macos", path = "tray_macos.rs")]
 pub mod tray;
 pub mod update;
 
@@ -94,19 +98,20 @@ pub fn init_process() {
 
 /// Убрать значок из трея перед выходом.
 pub fn cleanup_tray() {
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     tray::remove();
 }
 
 /// Зарегистрирован ли значок в системном трее.
 pub fn tray_active() -> bool {
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     { tray::active() }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     { false }
 }
 
-/// Подписаться на команды системного медиаплеера (SMTC на Windows, MPRIS на Linux).
+/// Подписаться на команды системного медиаплеера (SMTC на Windows, MPRIS на Linux,
+/// Now Playing на macOS).
 pub fn install_media(player: &Player, on_event: impl Fn(MediaEvent) + Send + Sync + 'static) {
     #[cfg(windows)]
     smtc::spawn(player.clone(), move |e| {
@@ -137,4 +142,18 @@ pub fn install_media(player: &Player, on_event: impl Fn(MediaEvent) + Send + Syn
         };
         on_event(ev);
     });
+    #[cfg(target_os = "macos")]
+    nowplaying::spawn(player.clone(), move |e| {
+        let ev = match e {
+            nowplaying::Event::Play => MediaEvent::Play,
+            nowplaying::Event::Pause => MediaEvent::Pause,
+            nowplaying::Event::PlayPause => MediaEvent::PlayPause,
+            nowplaying::Event::Next => MediaEvent::Next,
+            nowplaying::Event::Prev => MediaEvent::Prev,
+            nowplaying::Event::Seek(s) => MediaEvent::Seek(s),
+        };
+        on_event(ev);
+    });
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    let _ = (player, on_event);
 }

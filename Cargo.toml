@@ -75,6 +75,24 @@ secret-service = { version = "5.2", default-features = false, features = ["rt-as
 # Системный трей StatusNotifierItem через тот же zbus 5 + async-io, без GTK.
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+# Буфер обмена через NSPasteboard.
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+# Диалоги выбора файлов и папок через NSOpenPanel.
+rfd = { version = "0.18", default-features = false }
+# Значок в строке меню (NSStatusItem) и его меню.
+tray-icon = { version = "0.29", default-features = false }
+muda = { version = "0.22", default-features = false }
+# «Сейчас играет» и медиаклавиши (MPNowPlayingInfoCenter + MPRemoteCommandCenter).
+souvlaki = { version = "0.9", default-features = false }
+# Токен в связке ключей macOS.
+security-framework = { version = "3.7", default-features = false }
+# Видимая область экрана (NSScreen.visibleFrame) для мини-плеера.
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+
 [build-dependencies]
 slint-build = "1.19"
 
