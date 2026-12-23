@@ -4,6 +4,7 @@ mod blob;
 mod covers;
 mod download;
 mod home;
+mod lyrics;
 mod media;
 mod mood;
 mod now;
@@ -280,6 +281,43 @@ fn bind_player(ui: &App, player: &Player, sleep: &Rc<RefCell<SleepTimer>>) {
     });
     let p = player.clone();
     now.on_dislike(move || p.send(Cmd::Dislike(None)));
+    now.on_lyrics_layout(|width, height, status, bars| {
+        let m = sys::lyrics_metrics();
+        LyricsLayout {
+            top: m.top(width, height, status, bars),
+            bottom: m.bottom.max(bars),
+            mini_height: 56.0_f32.max(m.sp20 + m.sp16 + 2.0),
+            sp14: m.sp14,
+            sp16: m.sp16,
+            sp20: m.sp20,
+            sp24: m.sp24,
+            sp28: m.sp28,
+        }
+    });
+    now.on_lyric_curve(lyrics::curve);
+    let lyrics::Metrics { max_velocity, friction, .. } = sys::lyrics_metrics();
+    let velocity = RefCell::new(lyrics::TouchVelocity::default());
+    now.on_lyric_sample(move |phase, time, y| velocity.borrow_mut().sample(phase, time, y, max_velocity));
+    now.on_fling_ms(move |v| lyrics::fling_ms(v, friction));
+    let p = player.clone();
+    let weak = ui.as_weak();
+    now.on_read_clock(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let now = ui.global::<Now>();
+        if let Some(pos) = p.lyric_clock(now.get_track_id().as_str()) {
+            now::update_lyric(&now, pos);
+        }
+    });
+    let p = player.clone();
+    let weak = ui.as_weak();
+    now.on_seek_lyric(move |index| {
+        let Some(ui) = weak.upgrade() else { return false };
+        let now = ui.global::<Now>();
+        let Some(start) = now::lyric_start(index) else { return false };
+        let Some(pos) = p.play_lyric(now.get_track_id().as_str(), start) else { return false };
+        now::update_lyric(&now, pos);
+        true
+    });
     let p = player.clone();
     now.on_seek(move |f| {
         let s = p.state();
@@ -501,7 +539,9 @@ fn sync(ui: &App, player: &Player, wave: &Rc<RefCell<Option<wave_gl::Wave>>>, qu
     if s.duration > 0.0 {
         now.set_duration_text(now::time(s.duration).into());
     }
-    now.set_lyric(now::lyric_at(s.position));
+    if now.get_timed_lyrics() {
+        now.invoke_read_clock();
+    }
     now.set_shuffle(s.shuffle);
     now.set_repeat(match s.repeat {
         Repeat::Off => 0,

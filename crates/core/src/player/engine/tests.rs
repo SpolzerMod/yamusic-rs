@@ -367,3 +367,66 @@ fn stream_and_decode() {
     let samples = dec.take(44100).count();
     assert!(samples > 1000);
 }
+
+fn lyric_player() -> (Engine, Player, Receiver<Msg>) {
+    let (tx, rx) = mpsc::channel();
+    let e = Engine::new(tx.clone(), Default::default(), Default::default(), Arc::new(|| {}), Default::default());
+    let player = Player { tx, shared: e.shared.clone(), likes: e.likes.clone(), dislikes: e.dislikes.clone(), eq: e.eq.clone() };
+    e.sh().track = crate::api::parse_track(&serde_json::json!({"id": 7, "title": "demo"}));
+    e.sh().duration = 90.0;
+    (e, player, rx)
+}
+
+#[test]
+fn lyric_clock_advances_at_most_one_tick_and_stops_on_pause_or_seek() {
+    let (e, player, _rx) = lyric_player();
+    {
+        let mut s = e.sh();
+        s.position = 10.0;
+        s.position_at = Some(Instant::now() - Duration::from_secs(1));
+        s.playing = true;
+    }
+    assert_eq!(player.lyric_clock("7"), Some(10.2));
+    e.sh().playing = false;
+    assert_eq!(player.lyric_clock("7"), Some(10.0));
+    e.sh().playing = true;
+    assert_eq!(player.seek(21.0), Some(21.0));
+    assert_eq!(player.lyric_clock("7"), Some(21.0));
+}
+
+#[test]
+fn lyric_seek_rejects_stale_and_loading_tracks() {
+    let (mut e, player, rx) = lyric_player();
+    e.sh().loading = true;
+    assert_eq!(player.play_lyric("7", 14.0), None);
+    e.sh().loading = false;
+    assert_eq!(player.play_lyric("8", 14.0), None);
+    assert_eq!(player.lyric_clock("8"), None);
+    assert!(rx.try_recv().is_err());
+    e.loaded = true;
+    e.paused = true;
+    e.held_pos = Some(11.0);
+    assert_eq!(player.play_lyric("7", 14.0), Some(14.0));
+    assert_eq!(player.lyric_clock("7"), Some(14.0));
+    e.gen += 1;
+    e.handle(rx.recv().unwrap());
+    assert_eq!(e.held_pos, Some(11.0));
+    assert!(e.paused);
+}
+
+#[test]
+fn lyric_seek_only_latest_tap_sets_position() {
+    let (mut e, player, rx) = lyric_player();
+    e.loaded = true;
+    e.paused = false;
+    e.held_pos = Some(11.0);
+    for sec in [24.0, 75.25, 15.5] {
+        assert_eq!(player.play_lyric("7", sec), Some(sec));
+    }
+    for pos in [11.0, 11.0, 15.5] {
+        e.handle(rx.recv().unwrap());
+        e.sync();
+        assert_eq!(e.held_pos, Some(pos));
+        assert_eq!(player.lyric_clock("7"), Some(15.5));
+    }
+}

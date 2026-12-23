@@ -146,6 +146,11 @@ pub fn track_changed(track: Option<&Track>) {
         s.similar.clear();
         let Some(ui) = s.ui.upgrade() else { return };
         let now = ui.global::<Now>();
+        now.set_timed_lyrics(false);
+        now.set_countdown(0);
+        now.set_credits(Default::default());
+        now.set_lyrics(ModelRc::default());
+        now.set_lyric(-1);
         let Some(t) = track else {
             now.set_has_track(false);
             return;
@@ -159,8 +164,6 @@ pub fn track_changed(track: Option<&Track>) {
         now.set_bg(t.color.map_or(slint::Color::from_rgb_u8(0x1f, 0x1f, 0x1f), |[r, g, b]| slint::Color::from_rgb_u8(r, g, b)));
         now.set_duration_text(time(t.duration_ms as f32 / 1000.0).into());
         now.set_has_lyrics(t.lyrics);
-        now.set_lyrics(ModelRc::default());
-        now.set_lyric(-1);
         now.set_artist_cards(ModelRc::default());
         now.set_similar(ModelRc::default());
         for pic in [Pic::Cover, Pic::CoverBig, Pic::Avatar, Pic::Cutout] {
@@ -194,8 +197,17 @@ pub fn track_changed(track: Option<&Track>) {
                     } else {
                         l.synced.iter().map(|x| x.text.as_str().into()).collect()
                     };
+                    let mut credits = Vec::new();
+                    if !l.writers.is_empty() {
+                        credits.push(format!("Авторы: {}", l.writers));
+                    }
+                    if !l.source.is_empty() {
+                        credits.push(format!("Источник: {}", l.source));
+                    }
                     s.synced = l.synced;
                     let now = ui.global::<Now>();
+                    now.set_credits(credits.join("\n").into());
+                    now.set_timed_lyrics(!s.synced.is_empty());
                     now.set_has_lyrics(!lines.is_empty());
                     now.set_lyrics(ModelRc::new(VecModel::from(lines)));
                 });
@@ -219,9 +231,23 @@ pub fn track_changed(track: Option<&Track>) {
     });
 }
 
-/// Номер строки, которая поётся на секунде `pos`; -1 — текст без времени.
-pub fn lyric_at(pos: f32) -> i32 {
-    with(|s| s.synced.iter().rposition(|l| l.from <= pos + 0.2).map_or(if s.synced.is_empty() { -1 } else { 0 }, |i| i as i32)).unwrap_or(-1)
+/// Начало строки в секундах для перехода по нажатию.
+pub fn lyric_start(index: i32) -> Option<f32> {
+    let index = usize::try_from(index).ok()?;
+    with(|s| s.synced.get(index).map(|line| line.from)).flatten()
+}
+
+pub fn update_lyric(now: &Now, pos: f32) {
+    if !now.get_timed_lyrics() {
+        return;
+    }
+    let Some((index, count)) = with(|s| api::types::lyric_at(&s.synced, pos)) else { return };
+    if now.get_lyric() != index {
+        now.set_lyric(index);
+    }
+    if now.get_countdown() != count {
+        now.set_countdown(count);
+    }
 }
 
 pub fn api() -> Option<Arc<Api>> {

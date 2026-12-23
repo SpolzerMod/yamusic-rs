@@ -1423,6 +1423,9 @@ fn build(l: &mut Loader) {
         out property <length> mouse-x;
         /// Set by the `TouchArea` to the position of the mouse within it.
         out property <length> mouse-y;
+        /// Reports each touch sample, including historical positions between move events.
+        /// The phase is 0 for press, 1 for move and 2 for release. The y coordinate is in logical pixels.
+        callback touch-sample(phase: int, stamp: duration, y: float);
         /// Set by the `TouchArea` to the position of the mouse at the moment it was last pressed.
         out property <length> pressed-x;
         /// Set by the `TouchArea` to the position of the mouse at the moment it was last pressed.

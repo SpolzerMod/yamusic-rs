@@ -1120,6 +1120,21 @@ pub(super) fn results<T>(v: &Value, key: &str, f: fn(&Value) -> Option<T>) -> Ve
         .unwrap_or_default()
 }
 
+/// Номер строки и обратный отсчёт перед ней. До первой строки номер равен -1.
+/// Сравниваем целые миллисекунды, чтобы при переходе к строке не подсветить предыдущую.
+pub fn lyric_at(lines: &[SyncLine], seconds: f32) -> (i32, i32) {
+    let Some(first) = lines.first() else { return (-1, 0) };
+    let ms = |t: f32| (t.max(0.0) * 1000.0).round() as i64;
+    let pos = ms(seconds);
+    let start = ms(first.from);
+    if pos < start {
+        let count = (start - pos) / 1000 + 1;
+        return (-1, if start >= 4000 && count <= 3 { count as i32 } else { 0 });
+    }
+    let i = lines.partition_point(|l| ms(l.from) <= pos);
+    (i as i32 - 1, 0)
+}
+
 /// LRC как у оригинала: берётся первая метка строки, конец строки — метка следующей.
 pub(super) fn parse_lrc(text: &str) -> Vec<SyncLine> {
     fn stamp(line: &str) -> Option<(f32, &str)> {
@@ -1185,6 +1200,25 @@ mod tests {
         assert_eq!(l[2].to, Some(80.0));
         assert_eq!(l[0].to, Some(5.99));
         assert_eq!(l[1].text, "");
+    }
+
+    #[test]
+    fn lyric_intro_and_line_boundaries() {
+        let line = |from| SyncLine { from, to: None, text: String::new() };
+        let lines = [line(4.0), line(9.120), line(10.0)];
+        let sync = |t| lyric_at(&lines, t);
+        assert_eq!(sync(1.0), (-1, 0));
+        assert_eq!(sync(1.001), (-1, 3));
+        assert_eq!(sync(2.010), (-1, 2));
+        assert_eq!(sync(3.999), (-1, 1));
+        assert_eq!(sync(4.0), (0, 0));
+        assert_eq!(sync(9.119), (0, 0));
+        assert_eq!(sync(9.120), (1, 0));
+        assert_eq!(sync(99.0), (2, 0));
+        assert_eq!(sync(4.1), (0, 0));
+        assert_eq!(lyric_at(&[line(3.999)], 3.8), (-1, 0));
+        assert_eq!(lyric_at(&[line(0.0)], 0.0), (0, 0));
+        assert_eq!(lyric_at(&[], 20.0), (-1, 0));
     }
 
     #[test]

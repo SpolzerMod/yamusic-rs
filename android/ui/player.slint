@@ -1,7 +1,8 @@
 // Полный плеер, как в мобильном клиенте: обложка или текст, кнопки, исполнитель, похожие
 // треки, плейлисты, таймер и звук. Координаты в dp сняты с оригинала на экране 411 dp.
 
-import { Now, Row, IconButton, SkipIcon, DeviceIcon, CollapseIcon, Cover, TrackRow, T } from "common.slint";
+import { LyricsView } from "lyrics.slint";
+import { Now, LyricsLayout, Row, IconButton, SkipIcon, DeviceIcon, CollapseIcon, Cover, TrackRow, T } from "common.slint";
 
 /// Кнопка 72×48 под плеером: повтор, текст, таймер, звук.
 component PillButton inherits Rectangle {
@@ -27,53 +28,14 @@ component PillButton inherits Rectangle {
     }
 }
 
-/// Строки текста песни: поющаяся держится на высоте `anchor`, остальные тусклые.
-component LyricsLines inherits Rectangle {
-    in property <length> font-size;
-    in property <length> anchor;
-    in property <length> gap;
-    // Спетые строки: в окошке на месте обложки их не видно, на весь экран — тусклые.
-    in property <bool> show-past: true;
-    property <length> target;
-    clip: true;
-    lines := VerticalLayout {
-        y: root.anchor - root.target;
-        animate y {
-            duration: 450ms;
-            easing: ease-in-out;
-        }
-        width: root.width;
-        height: self.preferred-height;
-        alignment: start;
-        spacing: root.gap;
-        for line[i] in Now.lyrics: Text {
-            property <bool> active: i == Now.lyric;
-            text: line;
-            wrap: word-wrap;
-            horizontal-alignment: center;
-            font-family: "YS Music Headline";
-            font-weight: 700;
-            font-size: root.font-size;
-            color: Now.lyric < 0 || self.active ? #fff : i < Now.lyric && !root.show-past ? #ffffff00 : #ffffff40;
-            animate color { duration: 300ms; }
-            init => {
-                if self.active {
-                    root.target = self.y;
-                }
-            }
-            changed active => {
-                if self.active {
-                    root.target = self.y;
-                }
-            }
-        }
-    }
-}
-
 /// Плашка внизу: обложка, название, лайк и пауза, полоса прогресса фоном.
 export component MiniPlayer inherits Rectangle {
+    // Под текстом песни плашка учитывает размер шрифта и переключает трек свайпом.
+    in property <bool> panel;
+    in property <LyricsLayout> metrics;
     callback clicked();
-    height: 56px;
+    height: root.panel ? root.metrics.mini-height : 56px;
+    property <length> label-y: (root.height - root.metrics.sp20 - root.metrics.sp16 - 2px) / 2;
     border-radius: 16px;
     clip: true;
     background: #ffffff1f;
@@ -111,35 +73,39 @@ export component MiniPlayer inherits Rectangle {
             height: parent.height;
             Cover {
                 x: 8px;
-                y: 8px;
+                y: (root.height - self.height) / 2;
                 width: 40px;
                 height: 40px;
                 source: Now.cover;
             }
             Text {
                 x: 56px;
-                y: 8.8px;
+                y: root.panel ? root.label-y : 8.8px;
+                height: root.panel ? root.metrics.sp20 : self.preferred-height;
+                vertical-alignment: center;
                 width: parent.width - 56px;
                 text: Now.title;
                 color: #fff;
-                font-size: 17px;
+                font-size: root.panel ? root.metrics.sp16 : 17px;
                 font-weight: 500;
                 overflow: elide;
             }
             Text {
                 x: 56px;
-                y: 30.9px;
+                y: root.panel ? root.label-y + root.metrics.sp20 + 2px : 30.9px;
+                height: root.panel ? root.metrics.sp16 : self.preferred-height;
+                vertical-alignment: center;
                 width: parent.width - 56px;
                 text: Now.artists;
                 color: #ffffff80;
-                font-size: 14px;
+                font-size: root.panel ? root.metrics.sp14 : 14px;
                 overflow: elide;
             }
         }
     }
     IconButton {
         x: parent.width - 90px;
-        y: 4px;
+        y: (root.height - self.height) / 2;
         width: 44px;
         icon: Now.liked ? Now.icons.liked : Now.icons.like;
         tint: Now.liked ? #ff0 : #fff;
@@ -147,7 +113,7 @@ export component MiniPlayer inherits Rectangle {
     }
     IconButton {
         x: parent.width - 48px;
-        y: 4px;
+        y: (root.height - self.height) / 2;
         icon: Now.playing ? Now.icons.pause : Now.icons.play;
         icon-size: 28px;
         clicked => { Now.play-pause(); }
@@ -155,6 +121,10 @@ export component MiniPlayer inherits Rectangle {
 }
 
 export component Player inherits Rectangle {
+    in property <length> system-top;
+    in property <length> system-bottom;
+    property <LyricsLayout> metrics: Now.lyrics-layout(root.width, root.height, root.system-top, root.system-bottom);
+    property <length> lyrics-reserve: root.metrics.bottom + root.metrics.mini-height + 23px;
     in-out property <bool> open;
     in-out property <bool> lyrics-full;
     in-out property <bool> queue-open;
@@ -180,8 +150,16 @@ export component Player inherits Rectangle {
     property <length> base: root.split ? max(root.controls-y, root.art-y + root.art-size - 298px) : root.controls-y;
     property <length> header-y: root.split ? 20px : T.top;
     property <length> queue-y: root.header-y + 48px;
-    property <length> lyrics-width: min(root.width - 48px, 720px);
-    property <length> lyrics-y: root.split ? 76px : 112px;
+    property <length> lyrics-width: min(root.width * 0.80, 720px);
+    property <length> lyrics-y: root.metrics.top;
+
+    // Между обновлениями плеера уточняем позицию, пока на экране виден текст.
+    Timer {
+        running: root.open && Now.timed-lyrics && (root.lyrics-full || Now.lyrics-mode) && Now.playing;
+        interval: 32ms;
+        triggered => { Now.read-clock(); }
+    }
+
     property <length> card-y: root.base + 423px;
     property <length> card-h: root.split ? 340px : 422px;
     property <length> card-w: root.split ? 320px : root.w;
@@ -265,13 +243,10 @@ export component Player inherits Rectangle {
                 border-radius: 12px;
                 background: #ffffff14;
                 clip: true;
-                LyricsLines {
-                    x: 24px;
-                    width: parent.width - 48px;
-                    anchor: 40px;
-                    show-past: false;
-                    font-size: 32px;
-                    gap: 24px;
+                if !root.lyrics-full: LyricsView {
+                    metrics: root.metrics;
+                    showing: root.open;
+                    surface: Now.bg.mix(#fff, 0.92157);
                 }
                 TouchArea {
                     clicked => { root.lyrics-full = true; }
@@ -768,20 +743,21 @@ export component Player inherits Rectangle {
     if root.lyrics-full: Rectangle {
         background: Now.bg;
         TouchArea { }
-        if Now.lyric >= 0: LyricsLines {
-            x: (root.width - self.width) / 2;
+        if Now.timed-lyrics: LyricsView {
+            expanded: true;
+            metrics: root.metrics;
+            short: root.height - root.system-top - max(48px, 2 * root.metrics.sp16) - 72px < 300px;
+            showing: root.open;
             y: root.lyrics-y;
-            width: root.lyrics-width;
-            height: max(0px, root.height - self.y - 112px);
-            anchor: root.split ? 36px : 96px;
-            font-size: 36px;
-            gap: 32px;
+            x: (root.width - self.width) / 2;
+            width: min(480px, root.width);
+            height: max(0px, root.height - self.y - root.lyrics-reserve);
         }
-        if Now.lyric < 0: Flickable {
+        if !Now.timed-lyrics: Flickable {
             x: (root.width - self.width) / 2;
             y: root.lyrics-y;
             width: root.lyrics-width;
-            height: max(0px, root.height - self.y - 112px);
+            height: max(0px, root.height - self.y - root.lyrics-reserve);
             VerticalLayout {
                 alignment: start;
                 spacing: 16px;
@@ -796,23 +772,36 @@ export component Player inherits Rectangle {
                     font-size: 28px;
                     color: #fff;
                 }
+                Text {
+                    text: Now.credits;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                    font-size: 14px;
+                    color: #ffffff80;
+                }
             }
         }
         Rectangle {
-            x: root.width - 60px;
-            y: root.lyrics-y;
-            width: 48px;
-            height: 48px;
-            border-radius: 24px;
+            x: root.width - self.width - 16px;
+            y: root.lyrics-y + 16px;
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
             background: #ffffff1a;
             CollapseIcon { }
             TouchArea {
+                x: -4px;
+                y: -4px;
+                width: 48px;
+                height: 48px;
                 clicked => { root.lyrics-full = false; }
             }
         }
         MiniPlayer {
             x: (root.width - self.width) / 2;
-            y: root.height - 102.9px;
+            panel: true;
+            metrics: root.metrics;
+            y: root.height - self.height - 15px - root.metrics.bottom;
             width: min(root.width - 32px, 680px);
             clicked => { root.lyrics-full = false; }
         }

@@ -247,6 +247,7 @@ impl Engine {
         s.paused = self.paused;
         if s.seek_request == self.handled_seek || s.track.is_none() {
             s.position = pos;
+            s.position_at = Some(Instant::now());
         }
         s.volume = self.volume;
         s.repeat = self.q.repeat;
@@ -368,9 +369,10 @@ impl Engine {
                 }
                 done(Ok(()));
             }
-            Msg::Seek { seconds, track_generation, request } => {
+            Msg::Seek { seconds, track_generation, request, play } => {
                 if self.gen == track_generation && self.sh().seek_request == request {
-                    self.cmd(Cmd::Seek(seconds));
+                    self.ynison.cancel_remote();
+                    self.seek_and_publish(seconds, play);
                 }
                 self.handled_seek = request;
             }
@@ -498,6 +500,15 @@ impl Engine {
         self.release_output();
     }
 
+    fn seek_and_publish(&mut self, seconds: f32, play: bool) {
+        if self.seek_to(seconds) {
+            self.ynison.seek_due = Some(Instant::now() + Duration::from_millis(200));
+            if play && self.paused {
+                self.resume();
+            }
+        }
+    }
+
     fn seek_to(&mut self, sec: f32) -> bool {
         if !self.loaded || !sec.is_finite() {
             return false;
@@ -576,11 +587,7 @@ impl Engine {
                 }
             }
             Cmd::Prev => self.prev(),
-            Cmd::Seek(sec) => {
-                if self.seek_to(sec) {
-                    self.ynison.seek_due = Some(Instant::now() + Duration::from_millis(200));
-                }
-            }
+            Cmd::Seek(sec) => self.seek_and_publish(sec, false),
             #[cfg(any(target_os = "android", test))]
             Cmd::SystemVolume(level, max) => {
                 if max <= 0 {

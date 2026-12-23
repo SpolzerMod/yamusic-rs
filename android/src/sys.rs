@@ -1,7 +1,8 @@
 //! То, что на Android даёт система: папки приложения, модель телефона, браузер и путь
 //! к установленным приложениям. Всё, кроме папок, идёт через JNI.
 
-use jni::objects::{JClass, JObject, JString, JValue};
+use crate::lyrics;
+use jni::objects::{JClass, JFloatArray, JObject, JString, JValue};
 use jni::JNIEnv;
 use slint::android::AndroidApp;
 use std::path::PathBuf;
@@ -203,6 +204,23 @@ pub fn set_light_bars(light: bool) {
         env.call_static_method(JClass::from(class), "setLight", "(Landroid/app/Activity;Z)V", &[JValue::Object(activity), JValue::Bool(light.into())])?;
         Ok(())
     });
+}
+
+pub fn lyrics_metrics() -> lyrics::Metrics {
+    let mut values = [14.0, 16.0, 20.0, 24.0, 28.0, 0.0, 8000.0, 0.015];
+    with_env(|env, activity| {
+        env.with_local_frame(8, |env| {
+            let loader = env.call_method(activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
+            let name = env.new_string("io.github.spolzermod.yamusicrs.SystemBars")?;
+            let class = env.call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[JValue::Object(&name)])?.l()?;
+            let array = env
+                .call_static_method(JClass::from(class), "lyricsMetrics", "(Landroid/app/Activity;)[F", &[JValue::Object(activity)])?
+                .l()?;
+            env.get_float_array_region(JFloatArray::from(array), 0, &mut values)
+        })
+    });
+    let [sp14, sp16, sp20, sp24, sp28, bottom, max_velocity, friction] = values;
+    lyrics::Metrics { sp14, sp16, sp20, sp24, sp28, bottom, max_velocity, friction }
 }
 
 /// Высота статус-бара в dp.

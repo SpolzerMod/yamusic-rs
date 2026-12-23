@@ -1,12 +1,12 @@
 // Фон «Моей волны» рисует OpenGL под прозрачным окном.
 
-import { Icons, WheelCard, Row, ArtistCard, DeviceRow, Now, Cover, T } from "common.slint";
+import { Icons, WheelCard, Row, ArtistCard, DeviceRow, Now, LyricsLayout, Cover, T } from "common.slint";
 import { Player } from "player.slint";
 import { MenuSheet, QualitySheet, DevicesSheet, TimerSheet, TrackSheet, PickSheet, ArtistsSheet, AboutSheet, SortSheet } from "sheets.slint";
 import { Prof, ProfileScreens, AboutPage, LogoutSheet } from "profile.slint";
 import { Pages, PageView, MiniPlayer, PCard, PRow, PBlock, PPage } from "pages.slint";
 
-export { Icons, WheelCard, Row, ArtistCard, DeviceRow, Now, Pages, PCard, PRow, PBlock, PPage, Prof, T }
+export { Icons, WheelCard, Row, ArtistCard, DeviceRow, Now, LyricsLayout, Pages, PCard, PRow, PBlock, PPage, Prof, T }
 
 component TabIcon inherits Rectangle {
     in property <image> icon;
@@ -700,7 +700,7 @@ export component App inherits EdgeSwipeGuard {
 
     // Плеер, листнутый до верха, тянут пальцем вниз, чтобы свернуть.
     player-swipe := SwipeGestureHandler {
-        enabled: player.open;
+        enabled: player.open && !player.lyrics-full;
         handle-swipe-down: player.at-top;
         swiped => {
             if self.current-position.y - self.pressed-position.y > 120px {
@@ -709,6 +709,8 @@ export component App inherits EdgeSwipeGuard {
         }
 
         player := Player {
+            system-top: root.safe-area-insets.top;
+            system-bottom: root.safe-area-insets.bottom;
             width: root.width;
             height: root.height;
             dragging: player-swipe.swiping;

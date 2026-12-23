@@ -49,6 +49,7 @@ pub struct TouchArea {
     pub clicked: Callback<VoidArg>,
     pub double_clicked: Callback<VoidArg>,
     pub moved: Callback<VoidArg>,
+    pub touch_sample: Callback<(i32, i64, f32)>,
     pub pointer_event: Callback<PointerEventArg>,
     pub scroll_event: Callback<PointerScrollEventArg, EventResult>,
     /// FIXME: remove this
@@ -128,6 +129,27 @@ impl Item for TouchArea {
             && !Self::FIELD_OFFSETS.pointer_event().apply_pin(self).has_handler()
         {
             return InputEventResult::EventIgnored;
+        }
+        // Report original input time instead of the frame that delivered the batch.
+        let sample = Self::FIELD_OFFSETS.touch_sample().apply_pin(self);
+        if sample.has_handler() {
+            let emit = |phase, time: Option<crate::animations::Instant>, p: &LogicalPoint| {
+                let ms = time.unwrap_or_else(crate::animations::current_tick).as_millis();
+                sample.call(&(phase, ms as i64, p.y as f32));
+            };
+            match event {
+                MouseEvent::Pressed { position, event_time, .. } => emit(0, *event_time, position),
+                MouseEvent::Moved { position, history, event_time, .. } if self.grabbed.get() => {
+                    for (p, time) in &history.history {
+                        emit(1, Some(*time), p);
+                    }
+                    emit(1, *event_time, position);
+                }
+                MouseEvent::Released { position, event_time, .. } if self.grabbed.get() => {
+                    emit(2, *event_time, position)
+                }
+                _ => {}
+            }
         }
         match event {
             MouseEvent::Pressed { position, button, touch_finger_id, .. } => {
@@ -871,6 +893,16 @@ impl Item for SwipeGestureHandler {
                     .apply_pin(self)
                     .set(crate::lengths::logical_position_to_api(*position));
                 self.pressed.set(true);
+                // Edge gestures depend on the press position. Forward touches away from the
+                // edges immediately, but keep watching for direction changes during the drag.
+                #[cfg(target_os = "android")]
+                if !self.handle_swipe_left()
+                    && !self.handle_swipe_right()
+                    && !self.handle_swipe_up()
+                    && !self.handle_swipe_down()
+                {
+                    return InputEventFilterResult::ForwardAndInterceptGrab;
+                }
                 InputEventFilterResult::DelayForwarding(
                     super::flickable::FORWARD_DELAY.as_millis() as _
                 )

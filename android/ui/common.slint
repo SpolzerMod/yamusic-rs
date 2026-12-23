@@ -80,8 +80,21 @@ export struct DeviceRow {
     active: bool,
 }
 
+/// Отступы, высота мини-плеера и размеры шрифта с учётом настроек телефона.
+export struct LyricsLayout {
+    top: length,
+    bottom: length,
+    mini-height: length,
+    sp14: length,
+    sp16: length,
+    sp20: length,
+    sp24: length,
+    sp28: length,
+}
+
 /// Что играет и всё, что показывают плеер, шторки и экран волны.
 export global Now {
+    pure callback lyrics-layout(length, length, length, length) -> LyricsLayout;
     in property <Icons> icons;
     in property <bool> has-track;
     in property <string> track-id;
@@ -108,7 +121,14 @@ export global Now {
     in property <bool> shuffle;
     in property <bool> has-lyrics;
     in property <[string]> lyrics;
-    // Строка, которая поётся сейчас; -1 — текст без времени.
+    in property <bool> timed-lyrics;
+    in property <int> countdown;
+    in property <string> credits;
+    pure callback lyric-curve(int, float) -> float;
+    callback lyric-sample(int, duration, float) -> float;
+    pure callback fling-ms(float) -> int;
+    callback read-clock();
+    // До первой строки синхронизированного текста и для обычного текста — -1.
     in property <int> lyric: -1;
     in-out property <bool> lyrics-mode;
     in property <[ArtistCard]> artist-cards;
@@ -125,6 +145,7 @@ export global Now {
     callback prev();
     callback like();
     callback dislike();
+    callback seek-lyric(int) -> bool;
     callback seek(float);
     callback toggle-repeat();
     callback toggle-shuffle();

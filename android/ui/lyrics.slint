@@ -1,0 +1,309 @@
+// Текст песни на месте обложки и на весь экран.
+
+import { Now, LyricsLayout } from "common.slint";
+
+export component LyricsView inherits Rectangle {
+    in property <bool> expanded;
+    in property <LyricsLayout> metrics;
+    in property <bool> short: root.height < 300px;
+    in property <color> surface: Now.bg;
+    in property <bool> showing: true;
+    clip: true;
+    property <bool> small: root.width < 300px;
+    property <length> size: root.small ? root.metrics.sp20 : root.metrics.sp28;
+    property <length> column: max(1px, root.width - (root.small ? 32px : 136px));
+    property <length> pad: root.short ? 24px : 104px;
+    property <length> inset: root.short ? 12px : 24px;
+    property <length> intro: Now.timed-lyrics ? 80px : 0px;
+    property <length> limit: max(0px, 2 * (root.pad + root.inset) + root.intro + lines.height + root.tail
+        + (Now.credits == "" ? 0px : credits.height + 32px) - root.height);
+    property <float> magnification: root.small ? 1 : min(1.33, root.width / root.column);
+
+    // Если шрифт подменился, высота строки у него может отличаться.
+    metric := Text {
+        visible: false;
+        text: "Ау";
+        font-family: "YS Music Headline";
+        font-weight: 700;
+        font-size: root.size;
+    }
+
+    // Как в Compose, округляем шаг строки вверх, а остаток высоты добавляем один раз на абзац.
+    property <length> line-step: ceil((root.small ? root.metrics.sp24 : root.metrics.sp28) / 1phx) * 1phx;
+    property <float> leading: root.line-step / max(1px, metric.preferred-height);
+    property <length> tail: max(0px, metric.preferred-height - root.line-step);
+
+    property <int> index: Now.lyric;
+    property <length> marker;
+    // -2 до первой разметки, -1 во время вступления.
+    property <int> previous: -2;
+    property <bool> manual;
+    property <int> tap;
+    property <length> tap-y;
+    property <string> track: Now.track-id;
+    property <bool> timed: Now.timed-lyrics;
+
+    property <bool> moving;
+    // 0 — следующая строка, 1 — инерция, 2 — возврат к текущей строке.
+    property <int> motion;
+    property <duration> started;
+    property <duration> span;
+    property <length> origin;
+    property <length> destination;
+    property <float> progress: root.moving ? clamp((animation-tick() - root.started) / max(1ms, root.span), 0, 1) : 1;
+    property <length> offset: clamp(root.moving
+        ? root.origin + (root.destination - root.origin) * Now.lyric-curve(root.motion, root.progress)
+        : root.destination, 0px, root.limit);
+
+    changed progress => {
+        if root.progress >= 1 || (root.motion == 1 && ((root.offset <= 0px && root.destination < 0px)
+                || (root.offset >= root.limit && root.destination > root.limit))) {
+            root.moving = false;
+        }
+    }
+
+    function place(pos: length) {
+        root.moving = false;
+        root.destination = clamp(pos, 0px, root.limit);
+    }
+
+    function travel(pos: length, duration: duration, kind: int) {
+        let start = root.offset;
+        root.origin = start;
+        root.started = animation-tick();
+        root.span = duration;
+        root.destination = pos;
+        root.motion = kind;
+        root.moving = duration > 0ms && abs(start - pos) > 0.5px;
+    }
+
+    function locate(i: int, row-y: length) {
+        let same = root.previous == i && root.marker == row-y;
+        root.marker = row-y;
+        if !same && !root.manual && !gesture.pressed {
+            let next = root.previous + 1 == i;
+            let first = root.previous == -2 || root.previous == i || !root.showing;
+            root.travel(min(root.limit, row-y), first ? 0ms : next ? 800ms : 460ms, next ? 0 : 2);
+            root.previous = i;
+        }
+    }
+
+    function follow() {
+        root.manual = false;
+        root.previous = root.index;
+        root.travel(min(root.limit, root.marker), 460ms, 2);
+    }
+
+    function reset() {
+        root.manual = false;
+        root.previous = -2;
+        root.marker = 0px;
+        root.place(0px);
+    }
+
+    changed track => { root.reset(); }
+    changed timed => {
+        if !root.timed {
+            root.reset();
+        }
+    }
+    changed index => {
+        if root.index < 0 {
+            root.locate(-1, 0px);
+        }
+    }
+    changed showing => {
+        if !root.showing {
+            root.manual = false;
+            root.place(root.marker);
+        }
+    }
+    changed limit => {
+        if !root.manual && !gesture.pressed && !root.moving {
+            root.place(root.marker);
+        }
+    }
+
+    Timer {
+        running: root.manual && !gesture.pressed && root.showing;
+        interval: 5s;
+        triggered => { root.follow(); }
+    }
+
+    // Отсчёт занимает отдельную строку и уезжает вверх с началом песни.
+    if root.timed && root.index < 0 && !root.manual && root.showing: Rectangle {
+        y: root.pad - root.offset;
+        height: root.intro;
+        width: root.width;
+        if Now.countdown > 0: Text {
+            width: parent.width;
+            height: parent.height;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: "\{Now.countdown}";
+            font-family: "YS Music Headline";
+            font-weight: 700;
+            font-size: 48px;
+            color: #fff;
+        }
+        if Now.countdown == 0: Rectangle {
+            width: 100px;
+            height: 16px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            property <duration> epoch;
+            init => { self.epoch = animation-tick(); }
+            property <float> phase: mod((animation-tick() - self.epoch) / 1ms, 2000) / 1000;
+            for i in 4: Rectangle {
+                property <float> cycle: parent.phase + i * 0.25;
+                property <float> wave: self.cycle > 2 ? self.cycle - 2 : 1 - abs(1 - self.cycle);
+                width: 16px + self.wave * 4px;
+                height: self.width;
+                border-radius: self.width / 2;
+                x: 8px + 28px * i - self.width / 2;
+                y: 16px - 8px * self.wave - self.height / 2;
+                background: #fff.transparentize(0.7 + 0.2 * self.wave);
+            }
+        }
+    }
+
+    lines := VerticalLayout {
+        y: root.pad + root.inset + root.tail / 2 + root.intro - root.offset;
+        x: (root.width - self.width) / 2;
+        width: root.column;
+        height: self.preferred-height;
+        alignment: start;
+        spacing: 2 * root.inset + root.tail;
+        for line[i] in Now.lyrics: Text {
+            property <bool> active: root.timed && i == root.index;
+            property <length> marker: self.active ? self.y + root.intro : -1px;
+            init => {
+                if self.active {
+                    root.locate(i, self.marker);
+                }
+            }
+            changed marker => {
+                if self.active {
+                    root.locate(i, self.marker);
+                }
+            }
+            property <int> request: root.tap;
+            changed request => {
+                if root.tap-y >= self.y - root.inset - root.tail / 2
+                     && root.tap-y < self.y + self.height + root.inset + root.tail / 2
+                     && (root.manual || i >= root.index) && root.timed {
+                    if Now.seek-lyric(i) {
+                        root.marker = self.y + root.intro;
+                        root.follow();
+                    }
+                }
+            }
+            text: line;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            font-family: "YS Music Headline";
+            font-weight: 700;
+            font-size: root.size;
+            line-height-factor: root.leading;
+            property <float> zoom: self.active && !root.manual ? root.magnification : 1;
+            animate zoom { duration: 240ms; easing: cubic-bezier(0.2, 0.75, 0.3, 1); }
+            transform-scale: self.zoom;
+            color: !root.timed || root.manual || self.active ? #fff : i < root.index ? #ffffff00 :
+                   i == root.index + 1 ? #ffffff4d : i == root.index + 2 ? #ffffff1a : #ffffff0d;
+            animate color { duration: 240ms; easing: ease-out; }
+        }
+    }
+
+    credits := Text {
+        y: lines.y + lines.height + root.tail / 2 + root.inset + 16px;
+        x: 16px;
+        width: max(1px, root.width - 32px);
+        height: Now.credits == "" ? 0px : self.preferred-height;
+        text: Now.credits;
+        font-family: "YS Text";
+        font-size: 14px;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        color: #ffffffb3;
+    }
+    Rectangle {
+        x: 0px;
+        width: root.width;
+        height: min(root.height / 2, 32px);
+        y: 0px;
+        background: @linear-gradient(180deg, root.surface 0%, root.surface.transparentize(1) 100%);
+    }
+    Rectangle {
+        x: 0px;
+        width: root.width;
+        height: min(root.height / 2, 32px);
+        y: root.height - self.height;
+        background: @linear-gradient(0deg, root.surface 0%, root.surface.transparentize(1) 100%);
+    }
+
+    // Касания ловим на неподвижном слое, пока строки под пальцем меняют размер.
+    gesture := TouchArea {
+        enabled: root.expanded && root.timed;
+        property <length> previous-y;
+        touch-sample(phase, stamp, y) => {
+            self.speed = Now.lyric-sample(phase, stamp, y);
+        }
+        property <duration> down;
+        property <float> speed;
+        property <bool> dragged;
+        property <bool> braking;
+        property <string> song;
+
+        // При быстром свайпе Android иногда присылает только нажатие и отпускание.
+        // Поэтому учитываем и последнюю точку, даже если движений не было.
+        function drag-to(y: length) {
+            let dy = y - self.pressed-y;
+            if !self.dragged && abs(dy) < 8px { return; }
+            let delta = self.dragged ? y - self.previous-y : dy - clamp(dy, -8px, 8px);
+            self.previous-y = y;
+            self.dragged = true;
+            root.manual = true;
+            // Считаем от края текста. Если потянуть обратно, строки сразу двинутся за пальцем.
+            root.place(root.offset - delta);
+        }
+
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                self.song = root.track;
+                self.braking = root.moving && root.motion == 1;
+                self.previous-y = self.pressed-y;
+                root.place(root.offset);
+                self.dragged = false;
+                self.down = animation-tick();
+            } else if e.kind == PointerEventKind.up && self.song == root.track {
+                self.drag-to(self.mouse-y);
+                if self.dragged {
+                    if self.speed != 0 {
+                        let ms = Now.fling-ms(self.speed);
+                        if ms > 0 {
+                            root.travel(root.offset - self.speed * ms * 0.00035px, ms * 1ms, 1);
+                        }
+                    }
+                } else if !self.braking && animation-tick() - self.down < 500ms
+                         && abs(self.mouse-x - self.pressed-x) < 8px && abs(self.mouse-y - self.pressed-y) < 8px
+                         && self.mouse-x >= 0px && self.mouse-x < root.width && self.mouse-y >= 0px && self.mouse-y < root.height {
+                    root.tap-y = self.mouse-y - lines.y;
+                    root.tap += 1;
+                    if !root.manual {
+                        root.follow();
+                    }
+                } else if !root.manual {
+                    root.follow();
+                }
+            } else if e.kind == PointerEventKind.cancel && !root.manual {
+                root.follow();
+            }
+        }
+
+        moved => {
+            if self.pressed && self.song == root.track {
+                self.drag-to(self.mouse-y);
+            }
+        }
+    }
+}

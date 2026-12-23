@@ -88,6 +88,8 @@ pub struct Shared {
     pub disliked: bool,
     pub loading: bool,
     pub position: f32,
+    /// Когда движок обновил позицию. Пока ждём перемотку, время не прибавляем.
+    pub(super) position_at: Option<Instant>,
     pub(super) track_generation: u64,
     pub(super) seek_request: u64,
     pub duration: f32,
@@ -181,7 +183,7 @@ impl Reaction {
 
 enum Msg {
     Cmd(Cmd),
-    Seek { seconds: f32, track_generation: u64, request: u64 },
+    Seek { seconds: f32, track_generation: u64, request: u64, play: bool },
     Account(Res<Account>),
     Likes(String, Res<Vec<String>>),
     Dislikes(String, Res<Vec<String>>),
@@ -242,15 +244,43 @@ impl Player {
 
     /// Сразу запоминаем выбранное время, иначе бегунок на миг вернётся к старой позиции.
     pub fn seek(&self, seconds: f32) -> Option<f32> {
+        self.request_seek(seconds, None)
+    }
+
+    /// Перейти к строке и возобновить воспроизведение, пока трек не сменился.
+    pub fn play_lyric(&self, track: &str, seconds: f32) -> Option<f32> {
+        self.request_seek(seconds, Some(track))
+    }
+
+    /// Время для подсветки между обновлениями движка, без копирования всей очереди.
+    pub fn lyric_clock(&self, track: &str) -> Option<f32> {
+        let s = self.shared.lock().unwrap();
+        if s.track.as_ref()?.id != track {
+            return None;
+        }
+        let elapsed = if s.playing && !s.loading {
+            s.position_at.map_or(0.0, |at| at.elapsed().as_secs_f32().min(0.2))
+        } else {
+            0.0
+        };
+        Some(s.position + elapsed)
+    }
+
+    fn request_seek(&self, seconds: f32, lyric_track: Option<&str>) -> Option<f32> {
         let mut s = self.shared.lock().unwrap();
-        if !seconds.is_finite() || s.loading || s.track.is_none() || s.duration <= 0.0 {
+        if !seconds.is_finite() || s.loading || s.duration <= 0.0 {
+            return None;
+        }
+        let track = s.track.as_ref()?;
+        if lyric_track.is_some_and(|id| id != track.id) {
             return None;
         }
         let seconds = seconds.clamp(0.0, s.duration);
         let request = s.seek_request.wrapping_add(1);
-        self.tx.send(Msg::Seek { seconds, track_generation: s.track_generation, request }).ok()?;
+        self.tx.send(Msg::Seek { seconds, track_generation: s.track_generation, request, play: lyric_track.is_some() }).ok()?;
         s.seek_request = request;
         s.position = seconds;
+        s.position_at = None;
         Some(seconds)
     }
 

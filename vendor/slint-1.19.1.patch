@@ -41,6 +41,16 @@ diff -ruN a/i-slint-compiler/builtin_elements.rs b/i-slint-compiler/builtin_elem
  
          /// Selects the text between two UTF-8 byte offsets.
          /// `anchor` is the end of the selection that stays put and `focus` the end the cursor moves to,
+@@ -1404,6 +1423,9 @@
+         out property <length> mouse-x;
+         /// Set by the `TouchArea` to the position of the mouse within it.
+         out property <length> mouse-y;
++        /// Reports each touch sample, including historical positions between move events.
++        /// The phase is 0 for press, 1 for move and 2 for release. The y coordinate is in logical pixels.
++        callback touch-sample(phase: int, stamp: duration, y: float);
+         /// Set by the `TouchArea` to the position of the mouse at the moment it was last pressed.
+         out property <length> pressed-x;
+         /// Set by the `TouchArea` to the position of the mouse at the moment it was last pressed.
 diff -ruN a/i-slint-compiler/expression_tree.rs b/i-slint-compiler/expression_tree.rs
 --- i-slint-compiler/expression_tree.rs
 +++ i-slint-compiler/expression_tree.rs
@@ -201,10 +211,19 @@ diff -ruN a/i-slint-core/items/image.rs b/i-slint-core/items/image.rs
 diff -ruN a/i-slint-core/items/input_items.rs b/i-slint-core/items/input_items.rs
 --- i-slint-core/items/input_items.rs
 +++ i-slint-core/items/input_items.rs
-@@ -121,6 +121,14 @@
+@@ -49,6 +49,7 @@
+     pub clicked: Callback<VoidArg>,
+     pub double_clicked: Callback<VoidArg>,
+     pub moved: Callback<VoidArg>,
++    pub touch_sample: Callback<(i32, i64, f32)>,
+     pub pointer_event: Callback<PointerEventArg>,
+     pub scroll_event: Callback<PointerScrollEventArg, EventResult>,
+     /// FIXME: remove this
+@@ -120,6 +121,35 @@
+         }
          if !self.enabled() {
              return InputEventResult::EventIgnored;
-         }
++        }
 +        // Without `pointer-event` the other buttons go on to the items under it: an image or
 +        // text with its own menu.
 +        if let MouseEvent::Pressed { button, .. } | MouseEvent::Released { button, .. } = event
@@ -213,9 +232,46 @@ diff -ruN a/i-slint-core/items/input_items.rs b/i-slint-core/items/input_items.r
 +        {
 +            return InputEventResult::EventIgnored;
 +        }
++        // Report original input time instead of the frame that delivered the batch.
++        let sample = Self::FIELD_OFFSETS.touch_sample().apply_pin(self);
++        if sample.has_handler() {
++            let emit = |phase, time: Option<crate::animations::Instant>, p: &LogicalPoint| {
++                let ms = time.unwrap_or_else(crate::animations::current_tick).as_millis();
++                sample.call(&(phase, ms as i64, p.y as f32));
++            };
++            match event {
++                MouseEvent::Pressed { position, event_time, .. } => emit(0, *event_time, position),
++                MouseEvent::Moved { position, history, event_time, .. } if self.grabbed.get() => {
++                    for (p, time) in &history.history {
++                        emit(1, Some(*time), p);
++                    }
++                    emit(1, *event_time, position);
++                }
++                MouseEvent::Released { position, event_time, .. } if self.grabbed.get() => {
++                    emit(2, *event_time, position)
++                }
++                _ => {}
++            }
+         }
          match event {
              MouseEvent::Pressed { position, button, touch_finger_id, .. } => {
-                 self.grabbed.set(true);
+@@ -863,6 +893,16 @@
+                     .apply_pin(self)
+                     .set(crate::lengths::logical_position_to_api(*position));
+                 self.pressed.set(true);
++                // Edge gestures depend on the press position. Forward touches away from the
++                // edges immediately, but keep watching for direction changes during the drag.
++                #[cfg(target_os = "android")]
++                if !self.handle_swipe_left()
++                    && !self.handle_swipe_right()
++                    && !self.handle_swipe_up()
++                    && !self.handle_swipe_down()
++                {
++                    return InputEventFilterResult::ForwardAndInterceptGrab;
++                }
+                 InputEventFilterResult::DelayForwarding(
+                     super::flickable::FORWARD_DELAY.as_millis() as _
+                 )
 diff -ruN a/i-slint-core/items/text.rs b/i-slint-core/items/text.rs
 --- i-slint-core/items/text.rs
 +++ i-slint-core/items/text.rs
