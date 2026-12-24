@@ -2,7 +2,7 @@
 // Размеры и цвета — из его разметки (MusicApplicationFrameTemplate, MiniPlayerControl, Colors.Dark /
 // Colors.Light). Данные и колбэки — те же, что у основного интерфейса.
 
-import { Icons, Icon, Cover, Field, ScrollBar, ArtistLinks } from "widgets.slint";
+import { Icons, Icon, Cover, Field, ScrollBar, ArtistLinks, Playhead } from "widgets.slint";
 import { App, T } from "state.slint";
 import { Page } from "models.slint";
 import { Classic, ClassicLabel, CIcons, PlayerButton } from "classic_base.slint";
@@ -66,9 +66,9 @@ export component ClassicPlayer inherits Rectangle {
     property <length> rail-w: self.width - 2 * rail-x;
     property <length> rail-y: big ? 0px : -4px;
     property <bool> on: App.has-track;
-    property <float> progress: App.duration > 0 ? App.position / App.duration : 0;
+    playhead := Playhead { rail: root.rail-w; fine: root.on && root.seek-hot; covered: App.fullscreen && !root.big; }
     property <float> drag-progress: -1;
-    property <float> shown: drag-progress >= 0 ? drag-progress : progress;
+    property <float> shown: drag-progress >= 0 ? drag-progress : playhead.progress;
     property <bool> seek-hot: seek-ta.has-hover || drag-progress >= 0;
     property <length> text-x: big ? 67.2px : 64px;
     property <length> btn-icon: big ? 21px : 19px;
@@ -100,7 +100,7 @@ export component ClassicPlayer inherits Rectangle {
     if on && seek-hot: Text {
         x: root.rail-x + 6px;
         y: root.rail-y - 28px;
-        text: App.format-time(root.shown * App.duration);
+        text: App.format-time(root.drag-progress >= 0 ? root.drag-progress * App.duration : playhead.time);
         font-family: Classic.font;
         font-size: 12px;
         color: root.ink;
@@ -329,7 +329,7 @@ export component ClassicPlayer inherits Rectangle {
                 root.drag-progress = max(0, min(1, self.mouse-x / root.rail-w));
             }
             if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && root.drag-progress >= 0 {
-                App.seek(root.drag-progress * App.duration);
+                playhead.seek(root.drag-progress);
                 root.drag-progress = -1;
             }
             if e.kind == PointerEventKind.cancel { root.drag-progress = -1; }

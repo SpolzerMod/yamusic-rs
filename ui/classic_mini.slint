@@ -1,6 +1,6 @@
 // Классический мини-режим (OverlayPlayerPage): раскладка зависит от ширины и высоты окна.
 
-import { Cover, Icon } from "widgets.slint";
+import { Cover, Icon, Playhead } from "widgets.slint";
 import { App } from "state.slint";
 import { Classic, CIcons, BlurredCover, PlayerButton } from "classic_base.slint";
 
@@ -22,7 +22,7 @@ export component ClassicMini inherits Rectangle {
     property <length> step: wide ? 52px : 48px;
     // Центр ряда кнопок: под обложкой или посередине вместе с названием.
     property <length> mid: with-cover ? self.height - 59px : with-text ? self.height / 2 + 27px : self.height / 2;
-    property <float> progress: App.duration > 0 ? App.position / App.duration : 0;
+    playhead := Playhead { rail: root.width; }
 
     BlurredCover { source: App.cover; }
     TouchArea {
@@ -135,7 +135,7 @@ export component ClassicMini inherits Rectangle {
         background: #ffffff14;
         Rectangle {
             x: 0;
-            width: parent.width * root.progress;
+            width: parent.width * playhead.progress;
             background: Classic.accent;
         }
     }
@@ -145,6 +145,6 @@ export component ClassicMini inherits Rectangle {
         height: 8px;
         enabled: App.has-track;
         mouse-cursor: MouseCursor.pointer;
-        clicked => { App.seek(max(0, min(1, self.mouse-x / self.width)) * App.duration); }
+        clicked => { playhead.seek(max(0, min(1, self.mouse-x / self.width))); }
     }
 }

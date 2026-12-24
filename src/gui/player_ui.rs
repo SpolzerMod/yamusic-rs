@@ -587,6 +587,8 @@ pub(super) fn bind(app: &App, player: &Player) {
         }
     }));
     let p = player.clone();
+    app.on_playhead(move || p.position());
+    let p = player.clone();
     app.on_track_liked(move |id, _revision| p.is_liked(id.as_str()));
     let p = player.clone();
     app.on_like(move || {

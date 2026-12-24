@@ -47,6 +47,7 @@ impl Engine {
             s.disliked = self.dislikes.lock().unwrap().contains(&t.id);
             s.track = Some(t.clone());
             s.position = 0.0;
+            s.position_at = None;
             s.duration = t.duration_ms as f32 / 1000.0;
             s.loading = true;
         }

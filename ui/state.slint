@@ -610,6 +610,8 @@ export global App {
     callback next();
     callback prev();
     callback seek(float);
+    // Время трека прямо сейчас: `position` обновляется раз в 250 мс.
+    callback playhead() -> float;
     callback like();
     callback dislike();
     callback cycle-repeat();

@@ -1,7 +1,7 @@
 // Полноэкранный плеер: обложка, очередь и синхронный текст песни.
 
 import { Theme } from "theme.slint";
-import { Icons, Icon, Cover, ArtistLinks, ExplicitMark, Label } from "widgets.slint";
+import { Icons, Icon, Cover, ArtistLinks, ExplicitMark, Label, Playhead } from "widgets.slint";
 import { T, App } from "state.slint";
 import { TrackItem } from "models.slint";
 
@@ -112,9 +112,9 @@ component QueueRow inherits Rectangle {
 component Poster inherits Rectangle {
     width: 400px;
     height: 508px;
-    property <float> progress: App.duration > 0 ? App.position / App.duration : 0;
+    playhead := Playhead { rail: root.width; fine: true; }
     property <float> drag: -1;
-    property <float> shown: drag >= 0 ? drag : progress;
+    property <float> shown: drag >= 0 ? drag : playhead.progress;
 
     poster := Rectangle {
         y: 0;
@@ -286,7 +286,7 @@ component Poster inherits Rectangle {
     if seek.has-hover || seek.pressed: Label {
         x: -41px;
         y: 487px;
-        text: App.format-time(shown * App.duration);
+        text: App.format-time(root.drag >= 0 ? root.drag * App.duration : playhead.time);
         font-size: Theme.font-size-label-s;
         font-weight: 500;
         color: #ffffff80;
@@ -308,7 +308,7 @@ component Poster inherits Rectangle {
                 root.drag = max(0, min(1, self.mouse-x / self.width));
             }
             if e.kind == PointerEventKind.up && root.drag >= 0 {
-                App.seek(root.drag * App.duration);
+                playhead.seek(root.drag);
                 root.drag = -1;
             }
         }
