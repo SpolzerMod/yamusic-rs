@@ -647,6 +647,49 @@ export component Fade inherits Rectangle {
     }
 }
 
+// Ход полосы перемотки. Окно рисует процессор, поэтому полоса сдвигается не каждый кадр, а когда
+// трек проиграл следующую долю пикселя: реже этого — рывки, чаще — те же пиксели заново.
+export component Playhead inherits Rectangle {
+    in property <length> rail;
+    // Бегунок и скруглённый край сглажены и едут по четверти пикселя, прямой край — по целому.
+    in property <bool> fine;
+    // Полоса закрыта другим экраном: стоит на месте и не перерисовывается.
+    in property <bool> covered;
+    out property <float> progress: live ? at : reported;
+    // Время для подписи: секунды сменяются в такт бегунку, а `App.position` приходит раз в 250 мс.
+    out property <float> time: live ? now : App.position;
+    property <float> reported: App.duration > 0 ? App.position / App.duration : 0;
+    property <bool> live: App.motion && App.playing && App.duration > 0;
+    property <float> steps: max(1, rail / 1phx) * (fine ? 4 : 1);
+    property <float> at;
+    property <float> now;
+    width: 0px;
+    height: 0px;
+
+    function step() {
+        if live && !covered {
+            self.now = App.playhead();
+            self.at = round(self.now / App.duration * steps) / steps;
+        }
+    }
+    public function seek(to: float) {
+        self.at = to;
+        self.now = to * App.duration;
+        App.seek(self.now);
+    }
+    init => { step(); }
+    changed live => { step(); }
+    changed covered => { step(); }
+    changed steps => { step(); }
+    changed reported => { step(); }
+    Timer {
+        // Вдвое чаще шага: иначе таймер и пиксели расходятся, и шаг то пропадает, то удваивается.
+        interval: clamp(App.duration * 1s / (2 * root.steps), 16ms, root.fine ? 100ms : 250ms);
+        running: root.live && !root.covered;
+        triggered => { root.step(); }
+    }
+}
+
 // Карусель помнит первую карточку на виду: «Назад» и «Вперёд» возвращают её туда же,
 // другой переход — в начало (scroll_memory.rs). Ставится внутрь карусели, `first` — в обе стороны.
 export component CarouselMemory {

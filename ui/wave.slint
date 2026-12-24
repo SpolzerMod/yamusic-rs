@@ -1,7 +1,7 @@
 // «Моя волна»: колесо вайбов, кнопка запуска и фоновое пятно в цветах трека.
 
 import { Theme } from "theme.slint";
-import { Icons, Icon, HoverIcon, BarButton, Cover, ScrollBar, FadeOnKey, LikePop, Label } from "widgets.slint";
+import { Icons, Icon, HoverIcon, BarButton, Cover, ScrollBar, FadeOnKey, LikePop, Label, Playhead } from "widgets.slint";
 import { T, App } from "state.slint";
 import { WheelEntry, WaveOption } from "models.slint";
 import { VolumePopup } from "popups.slint";
@@ -521,9 +521,10 @@ export component WavePage inherits Rectangle {
     property <length> dp: max(wh - 248px, min(wh - 200px, 600px)) - 600px;
     property <length> dt: max(wh / 2 - 225px, min(wh / 2 - 209px, 191px)) - 191px;
     property <length> db: max(wh / 2 - 458px, min(wh / 2 - 442px, -42px)) + 42px;
-    property <float> progress: App.duration > 0 ? App.position / App.duration : 0;
+    property <length> pill-w: min(346px, text-w - 4 * 52px);
+    playhead := Playhead { rail: root.pill-w; fine: true; covered: App.fullscreen; }
     property <float> drag-progress: -1;
-    property <float> shown: drag-progress >= 0 ? drag-progress : progress;
+    property <float> shown: drag-progress >= 0 ? drag-progress : playhead.progress;
 
     // Фото исполнителя (`VibePage_artistCover`): занимает блок меты от заголовка до плашки
     // плеера и прижато к его низу; надпись тогда уходит наверх, в полосу 64 px со сдвигом 16
@@ -755,7 +756,7 @@ export component WavePage inherits Rectangle {
     }
 
     if App.has-track: HorizontalLayout {
-        x: cx - (4 * 52px + min(346px, text-w - 4 * 52px)) / 2;
+        x: cx - (4 * 52px + pill-w) / 2;
         y: 496px + dp;
         height: 64px;
         spacing: 4px;
@@ -786,7 +787,7 @@ export component WavePage inherits Rectangle {
         GlassButton { y: 8px; icon: App.disliked ? Icons.disliked : Icons.dislike; enabled: App.is-wave; clicked => { App.dislike(); } }
         // Плашка трека — она же полоса перемотки: закрашена слева по прогрессу.
         pill := Rectangle {
-            width: min(346px, text-w - 4 * 52px);
+            width: root.pill-w;
             height: 64px;
             border-radius: 32px;
             background: #ffffff14;
@@ -796,6 +797,8 @@ export component WavePage inherits Rectangle {
                 Rectangle {
                     x: 0;
                     width: parent.width * root.shown;
+                    // Со скруглением край сглажен и едет долями пикселя, а не шагами.
+                    border-radius: 1px;
                     background: #ffffff14;
                 }
             }
@@ -817,7 +820,7 @@ export component WavePage inherits Rectangle {
                         root.drag-progress = max(0, min(1, self.mouse-x / self.width));
                     }
                     if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && root.drag-progress >= 0 {
-                        App.seek(root.drag-progress * App.duration);
+                        playhead.seek(root.drag-progress);
                         root.drag-progress = -1;
                     }
                 }

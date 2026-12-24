@@ -241,12 +241,13 @@ impl Engine {
     pub(super) fn sync(&mut self) {
         let playing = self.loaded && !self.paused && self.sink().map(|s| !s.is_paused()).unwrap_or(false);
         let pos = if self.loaded { self.pos() } else { 0.0 };
+        let pos_at = playing.then(Instant::now);
         let upcoming = self.q.upcoming(30);
         let mut s = self.shared.lock().unwrap();
         s.playing = playing;
         s.paused = self.paused;
         if s.seek_request == self.handled_seek || s.track.is_none() {
-            s.position = pos;
+            s.report_position(pos, pos_at);
         }
         s.volume = self.volume;
         s.repeat = self.q.repeat;

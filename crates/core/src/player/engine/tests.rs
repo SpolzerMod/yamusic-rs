@@ -235,6 +235,60 @@ fn seek_keeps_latest_position_until_audio_acknowledges_it() {
 }
 
 #[test]
+fn position_runs_by_the_clock_between_reports() {
+    let at = Instant::now();
+    let after = |ms| at + Duration::from_millis(ms);
+    let mut s = crate::player::Shared { position: 10.0, position_at: Some(at), duration: 100.0, ..Default::default() };
+    assert_eq!(s.position_now(at), 10.0);
+    assert!((s.position_now(after(200)) - 10.2).abs() < 1e-4);
+    // Звук встал: дальше полусекунды время не убегает, а за конец трека не выходит никогда.
+    assert_eq!(s.position_now(after(5000)), 10.5);
+    s.position = 99.9;
+    assert_eq!(s.position_now(after(300)), 100.0);
+    s.position_at = None;
+    assert_eq!(s.position_now(after(300)), 99.9);
+}
+
+#[test]
+fn position_does_not_jump_back_on_audio_jitter() {
+    let at = Instant::now();
+    let after = |ms| at + Duration::from_millis(ms);
+    let mut s = crate::player::Shared { duration: 100.0, ..Default::default() };
+    s.report_position(10.0, Some(at));
+    // Отсчёт отстал на 9 мс: часы притормаживают, но за следующий кадр всё равно идут вперёд.
+    let before = s.position_now(after(200));
+    s.report_position(10.191, Some(after(200)));
+    assert!(s.position_now(after(204)) > before);
+    assert!((s.position_now(after(200)) - 10.2).abs() < 0.002);
+    // Перемотка и пауза — сразу.
+    s.report_position(50.0, Some(after(400)));
+    assert_eq!(s.position_now(after(400)), 50.0);
+    s.report_position(50.01, None);
+    assert_eq!(s.position_now(after(900)), 50.01);
+}
+
+#[test]
+fn seek_stops_the_clock_until_audio_acknowledges_it() {
+    let (tx, rx) = mpsc::channel();
+    let mut e = Engine::new(tx.clone(), Default::default(), Default::default(), Arc::new(|| {}), Default::default());
+    let player = Player { tx, shared: e.shared.clone(), likes: e.likes.clone(), dislikes: e.dislikes.clone(), eq: e.eq.clone() };
+    e.loaded = true;
+    e.held_pos = Some(10.0);
+    e.sh().track = crate::api::parse_track(&serde_json::json!({"id": 1, "title": "seek"}));
+    e.sh().duration = 100.0;
+    e.sh().position_at = Some(Instant::now());
+
+    assert_eq!(player.seek(80.0), Some(80.0));
+    thread::sleep(Duration::from_millis(20));
+    assert_eq!(player.position(), 80.0);
+    e.sync();
+    assert_eq!(player.position(), 80.0);
+    e.handle(rx.recv().unwrap());
+    e.sync();
+    assert_eq!(player.position(), 80.0);
+}
+
+#[test]
 fn dislike_survives_an_earlier_like_reply() {
     let mut e = Engine::new(mpsc::channel().0, Default::default(), Default::default(), Arc::new(|| {}), Default::default());
     let (bg, _jobs) = mpsc::channel();

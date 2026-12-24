@@ -88,6 +88,8 @@ pub struct Shared {
     pub disliked: bool,
     pub loading: bool,
     pub position: f32,
+    /// Когда снята `position`. `None` — время стоит: пауза, загрузка, перемотка ещё не дошла до звука.
+    pub(super) position_at: Option<Instant>,
     pub(super) track_generation: u64,
     pub(super) seek_request: u64,
     pub duration: f32,
@@ -101,6 +103,25 @@ pub struct Shared {
     pub format: String,
     /// Сколько прослушиваний принял сервер: по нему обновляется история.
     pub plays_sent: u64,
+}
+
+impl Shared {
+    /// Дольше этого без новой `position` часы не идут: звук встал.
+    const POSITION_TTL: Duration = Duration::from_millis(500);
+
+    fn position_now(&self, now: Instant) -> f32 {
+        let since = self.position_at.map_or(Duration::ZERO, |at| now.saturating_duration_since(at));
+        (self.position + since.min(Self::POSITION_TTL).as_secs_f32()).min(self.duration)
+    }
+
+    /// Новый отсчёт звука. Звук отдаёт время порциями, и отсчёт гуляет на несколько миллисекунд:
+    /// идущие часы догоняют его понемногу, иначе время то отскакивало бы назад, то прыгало вперёд.
+    pub(super) fn report_position(&mut self, position: f32, at: Option<Instant>) {
+        let clock = at.filter(|_| self.position_at.is_some()).map_or(position, |at| self.position_now(at));
+        let off = position - clock;
+        self.position = if off.abs() < 0.1 { clock + off / 10.0 } else { position };
+        self.position_at = at;
+    }
 }
 
 /// Как положение ползунка громкости переводится в усиление.
@@ -251,7 +272,13 @@ impl Player {
         self.tx.send(Msg::Seek { seconds, track_generation: s.track_generation, request }).ok()?;
         s.seek_request = request;
         s.position = seconds;
+        s.position_at = None;
         Some(seconds)
+    }
+
+    /// Время трека прямо сейчас: `Shared::position` обновляется раз в 200 мс, между отсчётами идут часы.
+    pub fn position(&self) -> f32 {
+        self.shared.lock().unwrap().position_now(Instant::now())
     }
 
     pub fn state(&self) -> Shared {
