@@ -87,6 +87,43 @@ diff -ruN a/i-slint-core/input.rs b/i-slint-core/input.rs
      /// Return the item in the top of the stack
      fn top_item(&self) -> Option<ItemRc> {
          self.item_stack.last().and_then(|x| x.0.upgrade())
+@@ -1832,6 +1837,36 @@
+         && !moved_outside_delaying_item
+         && (!accepted || accepted_by_other_item || delaying_item_still_undecided)
+     {
++        if is_move
++            && let Some(delaying) = mouse_input_state.top_item()
++            && let Some(swipe) = delaying.downcast::<crate::items::SwipeGestureHandler>()
++            && let Some(pos) = mouse_event.position()
++        {
++            let geom_origin = delaying.map_to_window(delaying.geometry().origin);
++            let local = pos - geom_origin.to_vector();
++            if swipe.as_pin_ref().is_unhandled_swipe(&local) {
++                swipe.as_pin_ref().cancel();
++                let saved_offset = mouse_input_state.offset;
++                let mut state = process_delayed_event(window_adapter, mouse_input_state);
++                if state.delayed.is_none() {
++                    state.offset = LogicalPoint::default();
++                    let grabbed = handle_mouse_grab(mouse_event, window_adapter, &mut state);
++                    state.offset = saved_offset;
++                    return match grabbed.event {
++                        None => MouseInputResult { state, accepted: grabbed.accepted },
++                        Some(ev) => {
++                            let res =
++                                process_mouse_input(root, menu_owner_path, &ev, window_adapter, state);
++                            MouseInputResult {
++                                state: res.state,
++                                accepted: res.accepted || grabbed.accepted,
++                            }
++                        }
++                    };
++                }
++                mouse_input_state = state;
++            }
++        }
+         // The speculative dispatch above may still have run `input_event_filter_before_children`
+         // on items in its path or observer list before we knew it would be thrown away.
+         // Queue an Exit for items absent from the retained state so their hover and tooltip
 diff -ruN a/i-slint-core/items/image.rs b/i-slint-core/items/image.rs
 --- i-slint-core/items/image.rs
 +++ i-slint-core/items/image.rs
@@ -216,6 +253,47 @@ diff -ruN a/i-slint-core/items/input_items.rs b/i-slint-core/items/input_items.r
          match event {
              MouseEvent::Pressed { position, button, touch_finger_id, .. } => {
                  self.grabbed.set(true);
+@@ -862,6 +870,10 @@
+                     .pressed_position()
+                     .apply_pin(self)
+                     .set(crate::lengths::logical_position_to_api(*position));
++                if !self.handles_any() {
++                    self.pressed.set(false);
++                    return InputEventFilterResult::ForwardAndIgnore;
++                }
+                 self.pressed.set(true);
+                 InputEventFilterResult::DelayForwarding(
+                     super::flickable::FORWARD_DELAY.as_millis() as _
+@@ -1020,6 +1032,29 @@
+         }
+     }
+ 
++    fn handles_any(self: Pin<&Self>) -> bool {
++        self.handle_swipe_left()
++            || self.handle_swipe_right()
++            || self.handle_swipe_up()
++            || self.handle_swipe_down()
++    }
++
++    pub(crate) fn is_unhandled_swipe(self: Pin<&Self>, position: &LogicalPoint) -> bool {
++        if !self.pressed.get() || self.swiping() || self.is_over_threshold(position) {
++            return false;
++        }
++        let pressed_pos = self.pressed_position();
++        let dx = position.x - pressed_pos.x as Coord;
++        let dy = position.y - pressed_pos.y as Coord;
++        let threshold = super::flickable::DISTANCE_THRESHOLD.get();
++        (dx.abs() > threshold
++            && !(dx < 0 as Coord && self.handle_swipe_left())
++            && !(dx > 0 as Coord && self.handle_swipe_right()))
++            || (dy.abs() > threshold
++                && !(dy < 0 as Coord && self.handle_swipe_up())
++                && !(dy > 0 as Coord && self.handle_swipe_down()))
++    }
++
+     fn is_over_threshold(self: Pin<&Self>, position: &LogicalPoint) -> bool {
+         let pressed_pos = self.pressed_position();
+         let dx = position.x - pressed_pos.x as Coord;
 diff -ruN a/i-slint-core/items/text.rs b/i-slint-core/items/text.rs
 --- i-slint-core/items/text.rs
 +++ i-slint-core/items/text.rs
