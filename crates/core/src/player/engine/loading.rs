@@ -12,6 +12,9 @@ use crate::player::{Audio, Msg, PrefetchKey};
 use super::Engine;
 
 pub(super) fn load_track(api: &Api, t: &Track, quality: u8) -> Res<Audio> {
+    if let Some(audio) = open_cached(t) {
+        return Ok(audio);
+    }
     let link = api.stream_url(&t.id, quality)?;
     if !link.expects_flac() {
         return open_track(api, t, link);
@@ -20,6 +23,24 @@ pub(super) fn load_track(api: &Api, t: &Track, quality: u8) -> Res<Audio> {
         log(format!("трек {}: FLAC не открылся ({e}), играет mp3", t.id));
         open_track(api, t, api.mp3_url(&t.id, quality)?)
     })
+}
+
+fn open_cached(t: &Track) -> Option<Audio> {
+    let file = crate::data::liked_cache::open(&t.id)?;
+    let buf = match Buf::from_file(file) {
+        Ok(b) => b,
+        Err(e) => {
+            log(format!("кэш {}: {e}", t.id));
+            return None;
+        }
+    };
+    match Decoded::open(buf.reader()) {
+        Ok(dec) => Some((buf, dec, "кэш".into())),
+        Err(e) => {
+            log(format!("кэш {}: {e}", t.id));
+            None
+        }
+    }
 }
 
 fn open_track(api: &Api, t: &Track, link: StreamUrl) -> Res<Audio> {
@@ -122,6 +143,7 @@ impl Engine {
             self.held_pos = Some(0.0);
         }
         self.current_buf = Some(buf);
+        self.cache_liked_bufs();
         self.sh().format = format;
         self.loaded = true;
         self.sh().loading = false;

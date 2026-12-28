@@ -45,7 +45,7 @@ UNSIGNED="$OUT/unsigned.apk"
 "$BT/aapt2" compile --dir android/res -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$UNSIGNED" --manifest android/AndroidManifest.xml -I "$PLATFORM/android.jar" --java "$OUT/gen" "$OUT/res.zip"
 
-# Java нужен только сервису шторки: у NativeActivity своего кода нет.
+# Java: шторка, выбор папки кэша и запись в SAF.
 find android/java "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 "$JAVA_HOME/bin/javac" --release 11 -nowarn -encoding UTF-8 -classpath "$PLATFORM/android.jar" -d "$OUT/classes" @"$OUT/sources.txt"
 "$BT/d8" --release --min-api "$API" --lib "$PLATFORM/android.jar" --output "$STAGE" $(find "$OUT/classes" -name '*.class')

@@ -70,7 +70,7 @@ if ($LASTEXITCODE -ne 0) { throw 'aapt2 compile упал' }
 & "$bt\aapt2.exe" link -o $unsigned --debug-mode --manifest "$here\AndroidManifest.xml" -I "$platform\android.jar" --java $gen "$out\res.zip"
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 link упал' }
 
-# Java нужен только сервису шторки: у NativeActivity своего кода нет.
+# Java: шторка, выбор папки кэша и запись в SAF.
 $sources = Get-ChildItem "$out\java", $gen -Recurse -Filter *.java | ForEach-Object FullName
 & "$env:JAVA_HOME\bin\javac.exe" --release 11 -nowarn -encoding UTF-8 -classpath "$platform\android.jar" -d $classes @sources
 if ($LASTEXITCODE -ne 0) { throw 'javac упал' }

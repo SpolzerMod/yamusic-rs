@@ -57,6 +57,8 @@ pub fn bind(ui: &App, player: &Player) {
     p.set_wave_motion(c.wave_motion);
     p.set_crossfade(c.crossfade_secs > 0);
     p.set_updates(c.check_updates);
+    p.set_cache_liked(c.cache_liked);
+    p.set_cache_path(crate::liked_cache::display_path().into());
     p.set_eq_on(c.eq_on);
     p.set_eq_preset(c.eq_preset.min(eq::PRESETS.len() - 1) as i32);
     p.set_eq_gains(gains_model(&c.eq_gains));
@@ -98,8 +100,12 @@ pub fn bind(ui: &App, player: &Player) {
             check_updates(&ui);
         }
         c.check_updates = p.get_updates();
+        c.cache_liked = p.get_cache_liked();
         c.save();
+        p.set_cache_path(crate::liked_cache::display_path().into());
     });
+
+    p.on_pick_cache_folder(|| sys::pick_liked_folder());
 
     let weak = ui.as_weak();
     p.on_less_ai_changed(move || {

@@ -300,6 +300,7 @@ impl Engine {
             return;
         }
         self.sync();
+        self.cache_liked_bufs();
         if self.loaded && !self.prefetch.as_ref().is_some_and(|(key, _)| self.q.queue.front().is_some_and(|t| key.matches(&t.id))) {
             self.prefetch_next();
         }
@@ -307,6 +308,21 @@ impl Engine {
         if playing != self.was_playing {
             self.was_playing = playing;
             (self.notify)();
+        }
+    }
+
+    /// Докачанный любимый трек — в постоянный кэш, без повторной загрузки из сети.
+    pub(super) fn cache_liked_bufs(&self) {
+        let likes = self.likes.lock().unwrap();
+        if let (Some(t), Some(buf)) = (&self.q.current, &self.current_buf) {
+            if likes.contains(&t.id) {
+                crate::data::liked_cache::maybe_store(&t.id, buf);
+            }
+        }
+        if let Some((key, (buf, _, _))) = &self.prefetch {
+            if likes.contains(&key.id) {
+                crate::data::liked_cache::maybe_store(&key.id, buf);
+            }
         }
     }
 

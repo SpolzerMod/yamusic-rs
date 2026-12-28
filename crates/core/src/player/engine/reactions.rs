@@ -97,12 +97,34 @@ impl Engine {
     pub(super) fn toggle_like(&mut self, t: Track, done: Option<LikeCompleted>) {
         let remove = self.likes.lock().unwrap().contains(&t.id);
         self.write_reaction(&t, Reaction::Like, remove, done);
+        self.cache_after_like(&t, !remove);
         if self.wave.session.is_empty() {
             return;
         }
         if let Some(w) = self.q.find_in_wave(&t.id) {
             self.feedback(if remove { "unlike" } else { "like" }, Some(&w), None);
         }
+    }
+
+    /// Текущий докачанный трек копируется из буфера; иначе оболочка качает или удаляет файл.
+    fn cache_after_like(&self, t: &Track, liked: bool) {
+        if liked {
+            let current = self.q.current.as_ref().is_some_and(|c| c.id == t.id);
+            let prefetch = self.prefetch.as_ref().is_some_and(|(key, _)| key.id == t.id)
+                || self.prefetching.as_ref().is_some_and(|key| key.id == t.id);
+            if current || prefetch {
+                if let Some(buf) = &self.current_buf {
+                    crate::data::liked_cache::maybe_store(&t.id, buf);
+                }
+                if let Some((key, (buf, _, _))) = &self.prefetch {
+                    if key.id == t.id {
+                        crate::data::liked_cache::maybe_store(&t.id, buf);
+                    }
+                }
+                return;
+            }
+        }
+        crate::data::liked_cache::liked_changed(t.clone(), liked, self.api.clone());
     }
 
     /// Принять ответ сервера на запись реакции `seq` к треку `id`.

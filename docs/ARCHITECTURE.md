@@ -24,7 +24,7 @@ api/            клиент и модели Яндекса
   links.rs      ссылки на music.yandex.ru и код плеера для вставки
   target.rs     ключи страниц: album:ID, artist:ID, playlist:UID:KIND
 audio/          звуковой тракт, про API ничего не знает
-  stream.rs     скачивание с докачкой, decode.rs и flac.rs — декодеры
+  stream.rs     скачивание с докачкой и открытие готового файла, decode.rs и flac.rs — декодеры
   ahead.rs      чтение наперёд, eq.rs — эквалайзер, fade.rs — затухания
   output.rs     вывод на устройство и TAP для визуализации
 player/         движок воспроизведения
@@ -44,6 +44,7 @@ data/           кэш, ассеты, скачивание
   images.rs     загрузка и декодирование картинок в RGBA
   assets.rs     шрифты, иконки и словари из app.asar оригинала или с сайта
   save.rs, tags.rs  скачивание треков и теги ID3/FLAC
+  liked_cache.rs хук постоянного кэша любимых треков (на Android ставит оболочка)
   palette.rs    сгенерирован tools/gen_palette.py, руками не править
 config.rs       настройки и лог
 fmt.rs          склонения, разряды, время и даты

@@ -22,6 +22,41 @@ fn failed_download_does_not_finish_or_repeat_the_track() {
 }
 
 #[test]
+fn liked_cache_opens_without_network() {
+    use crate::data::liked_cache::{self, LikedCache};
+    use std::fs::File;
+    use std::sync::Arc;
+
+    struct FileCache(std::path::PathBuf);
+    impl LikedCache for FileCache {
+        fn open(&self, id: &str) -> Option<File> {
+            File::open(self.0.join(format!("{id}.mp3"))).ok()
+        }
+        fn contains(&self, id: &str) -> bool {
+            self.0.join(format!("{id}.mp3")).is_file()
+        }
+        fn store_buf(&self, _: &str, _: &Buf) -> Result<(), String> {
+            Ok(())
+        }
+        fn liked_changed(&self, _: crate::api::Track, _: bool, _: Option<crate::api::Api>) {}
+    }
+
+    let dir = std::env::temp_dir().join(format!("yamusic-liked-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    std::fs::write(dir.join("cache-hit-unique.mp3"), include_bytes!("../../../tests/fixtures/silence.mp3")).unwrap();
+    liked_cache::set(Some(Arc::new(FileCache(dir.clone()))));
+    let api = Api::local_server("http://127.0.0.1:1".into());
+    let track = crate::api::parse_track(&serde_json::json!({"id": "cache-hit-unique", "title": "track"})).unwrap();
+    let loaded = load_track(&api, &track, 0);
+    liked_cache::set(None);
+    let _ = std::fs::remove_dir_all(&dir);
+    let (buf, mut decoder, label) = loaded.expect("кэш должен открыться без сети");
+    assert_eq!(label, "кэш");
+    assert!(buf.finished_ok());
+    assert!(decoder.next().is_some());
+}
+
+#[test]
 fn excellent_quality_opens_flac_and_falls_back_to_playable_mp3() {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;

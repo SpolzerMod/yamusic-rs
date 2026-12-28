@@ -4,6 +4,7 @@ mod blob;
 mod covers;
 mod download;
 mod home;
+mod liked_cache;
 mod media;
 mod mood;
 mod now;
@@ -76,6 +77,7 @@ fn android_main(app: slint::android::AndroidApp) {
     }
     sys::init(&app);
     config::init(config::resolve_app_dir(&sys::config_base()), sys::cache_base().join("yamusic-rs"), Secrets::noop());
+    liked_cache::start();
     // cpal на Android сам берёт 44,1 кГц. Пока выход не на частоте микшера, sinc не запускается,
     // а систему слышно: она пересчитывает поток быстрым ресемплером.
     let rate = match sys::output_sample_rate() {
@@ -210,6 +212,9 @@ fn run() -> Result<(), slint::PlatformError> {
         let queue: Rc<RefCell<Vec<String>>> = Default::default();
         move || {
             if let Some(ui) = weak.upgrade() {
+                if liked_cache::take_picked_folder() {
+                    ui.global::<Prof>().set_cache_path(liked_cache::display_path().into());
+                }
                 sync(&ui, &player, &wave, &queue);
                 tick_sleep(&ui, &player, &sleep);
             }
@@ -225,6 +230,7 @@ fn run() -> Result<(), slint::PlatformError> {
 
 fn logged_in(ui: &App, token: &str, player: &Player) {
     let api = Arc::new(Api::new(token));
+    liked_cache::set_api(api.clone());
     let images = IMAGES.with(|i| i.clone());
     home::start(ui, api.clone(), images.clone());
     pages::start(ui, api.clone(), player.clone());

@@ -28,6 +28,123 @@ pub fn cache_base() -> PathBuf {
     files.parent().map(|p| p.join("cache")).unwrap_or(files)
 }
 
+/// Папка кэша любимых треков по умолчанию: внешние файлы приложения или внутренние, если карты нет.
+pub fn default_liked_dir() -> PathBuf {
+    with_env(|env, activity| {
+        let class = load_class(env, activity, "io.github.spolzermod.yamusicrs.LikedStore")?;
+        let path = env
+            .call_static_method(JClass::from(class), "defaultDir", "(Landroid/app/Activity;)Ljava/lang/String;", &[JValue::Object(activity)])?
+            .l()?;
+        java_string(env, path)
+    })
+    .map(PathBuf::from)
+    .unwrap_or_else(|| files_dir().join("liked"))
+}
+
+pub fn pick_liked_folder() {
+    with_env(|env, activity| {
+        let class = load_class(env, activity, "io.github.spolzermod.yamusicrs.MainActivity")?;
+        env.call_static_method(JClass::from(class), "pickFolder", "()V", &[])?;
+        Ok(())
+    });
+}
+
+pub fn take_picked_folder() -> Option<String> {
+    with_env(|env, activity| {
+        let class = load_class(env, activity, "io.github.spolzermod.yamusicrs.MainActivity")?;
+        let uri = env.call_static_method(JClass::from(class), "takePickedFolder", "()Ljava/lang/String;", &[])?.l()?;
+        java_string(env, uri)
+    })
+    .filter(|s| !s.is_empty())
+}
+
+pub fn liked_folder_label(uri: &str) -> String {
+    with_env(|env, activity| {
+        let class = load_class(env, activity, "io.github.spolzermod.yamusicrs.LikedStore")?;
+        let arg = env.new_string(uri)?;
+        let label = env
+            .call_static_method(
+                JClass::from(class),
+                "folderLabel",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&arg)],
+            )?
+            .l()?;
+        java_string(env, label)
+    })
+    .filter(|s| !s.is_empty())
+    .unwrap_or_else(|| uri.to_string())
+}
+
+pub fn saf_exists(uri: &str, stem: &str) -> bool {
+    with_env(|env, activity| {
+        let class = load_class(env, activity, "io.github.spolzermod.yamusicrs.LikedStore")?;
+        let (u, s) = (env.new_string(uri)?, env.new_string(stem)?);
+        env.call_static_method(
+            JClass::from(class),
+            "exists",
+            "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)Z",
+            &[JValue::Object(activity), JValue::Object(&u), JValue::Object(&s)],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
+}
+
+pub fn saf_open_read(uri: &str, stem: &str) -> Option<std::fs::File> {
+    let fd = with_env(|env, activity| {
+        let class = load_class(env, activity, "io.github.spolzermod.yamusicrs.LikedStore")?;
+        let (u, s) = (env.new_string(uri)?, env.new_string(stem)?);
+        env.call_static_method(
+            JClass::from(class),
+            "openReadFd",
+            "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)I",
+            &[JValue::Object(activity), JValue::Object(&u), JValue::Object(&s)],
+        )?
+        .i()
+    })?;
+    if fd < 0 {
+        return None;
+    }
+    use std::os::fd::FromRawFd;
+    Some(unsafe { std::fs::File::from_raw_fd(fd) })
+}
+
+pub fn saf_delete(uri: &str, stem: &str) {
+    with_env(|env, activity| {
+        let class = load_class(env, activity, "io.github.spolzermod.yamusicrs.LikedStore")?;
+        let (u, s) = (env.new_string(uri)?, env.new_string(stem)?);
+        env.call_static_method(
+            JClass::from(class),
+            "deleteStem",
+            "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)Z",
+            &[JValue::Object(activity), JValue::Object(&u), JValue::Object(&s)],
+        )?;
+        Ok(())
+    });
+}
+
+pub fn saf_import(uri: &str, name: &str, src: &std::path::Path) -> bool {
+    with_env(|env, activity| {
+        let class = load_class(env, activity, "io.github.spolzermod.yamusicrs.LikedStore")?;
+        let (u, n, p) = (env.new_string(uri)?, env.new_string(name)?, env.new_string(src.to_string_lossy())?);
+        env.call_static_method(
+            JClass::from(class),
+            "importFile",
+            "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
+            &[JValue::Object(activity), JValue::Object(&u), JValue::Object(&n), JValue::Object(&p)],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
+}
+
+fn load_class<'a>(env: &mut JNIEnv<'a>, activity: &JObject, name: &str) -> jni::errors::Result<JObject<'a>> {
+    let loader = env.call_method(activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
+    let class_name = env.new_string(name)?;
+    env.call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[JValue::Object(&class_name)])?.l()
+}
+
 /// Частота, на которой микширует выход телефона (`PROPERTY_OUTPUT_SAMPLE_RATE`).
 /// На большинстве аппаратов это 48 кГц, не 44,1.
 pub fn output_sample_rate() -> Option<u32> {

@@ -172,6 +172,55 @@ impl Buf {
         buf
     }
 
+    /// Уже готовый файл на диске: повтор, перемотка и кроссфейд как у докачанного трека.
+    pub fn from_file(file: File) -> Result<Arc<Buf>, String> {
+        let len = file.metadata().map(|m| m.len()).or_else(|_| {
+            let mut f = file.try_clone().map_err(|e| e.to_string())?;
+            f.seek(SeekFrom::End(0)).map_err(|e| e.to_string())
+        }).map_err(|e| format!("кэш: {e}"))?;
+        if len == 0 {
+            return Err("пустой файл".into());
+        }
+        Ok(Arc::new(Buf {
+            file,
+            state: Mutex::new(State { have: len, len: Some(len), done: true, err: None }),
+            cv: Condvar::new(),
+        }))
+    }
+
+    /// Загрузка закончилась без ошибки.
+    pub fn finished_ok(&self) -> bool {
+        let st = self.state.lock().unwrap();
+        st.done && st.err.is_none() && st.have > 0
+    }
+
+    /// Скопировать уже записанные байты. Нужен докачанный буфер.
+    pub fn copy_to(&self, dest: &mut File) -> Result<u64, String> {
+        use std::io::Write;
+        let have = {
+            let st = self.state.lock().unwrap();
+            if !st.done || st.err.is_some() {
+                return Err("трек ещё не докачался".into());
+            }
+            st.have
+        };
+        let mut src = self.file.try_clone().map_err(|e| e.to_string())?;
+        src.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+        let mut left = have;
+        let mut chunk = vec![0u8; 64 * 1024];
+        while left > 0 {
+            let take = left.min(chunk.len() as u64) as usize;
+            let n = src.read(&mut chunk[..take]).map_err(|e| e.to_string())?;
+            if n == 0 {
+                return Err("кэш: файл короче буфера".into());
+            }
+            dest.write_all(&chunk[..n]).map_err(|e| e.to_string())?;
+            left -= n as u64;
+        }
+        dest.sync_all().map_err(|e| e.to_string())?;
+        Ok(have)
+    }
+
     pub fn reader(self: &Arc<Self>) -> Reader {
         Reader { buf: self.clone(), pos: 0 }
     }
@@ -392,5 +441,22 @@ mod tests {
         let mut tail = String::new();
         r.read_to_string(&mut tail).unwrap();
         assert_eq!(tail, "de");
+    }
+
+    #[test]
+    fn from_file_reads_the_whole_track() {
+        let dir = std::env::temp_dir().join(format!("yamusic-buf-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("track.bin");
+        std::fs::write(&path, b"abcdef").unwrap();
+        let buf = Buf::from_file(File::open(&path).unwrap()).unwrap();
+        assert!(buf.finished_ok());
+        let mut all = Vec::new();
+        buf.reader().read_to_end(&mut all).unwrap();
+        assert_eq!(all, b"abcdef");
+        let copy = dir.join("copy.bin");
+        buf.copy_to(&mut File::create(&copy).unwrap()).unwrap();
+        assert_eq!(std::fs::read(&copy).unwrap(), b"abcdef");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -21,6 +21,8 @@ export global Prof {
     in-out property <bool> wave-motion;
     in-out property <bool> crossfade;
     in-out property <bool> updates;
+    in-out property <bool> cache-liked;
+    in property <string> cache-path;
     in-out property <bool> eq-on;
     in-out property <int> eq-preset;
     in property <[string]> eq-presets;
@@ -28,6 +30,7 @@ export global Prof {
     in property <string> version;
     in property <string> update;
     callback changed();
+    callback pick-cache-folder();
     callback less-ai-changed();
     callback eq-changed();
     callback eq-band(int, float);
@@ -565,6 +568,24 @@ component SettingsPage inherits Screen {
                 Prof.to-end = !Prof.to-end;
                 Prof.changed();
             }
+        }
+        Section { text: "Хранилище"; }
+        SetRow {
+            icons: root.icons;
+            title: "Кешировать любимые треки на карту";
+            text: "Любимые треки сохраняются при прослушивании и лайке и потом играют с диска";
+            kind: 1;
+            on: Prof.cache-liked;
+            clicked => {
+                Prof.cache-liked = !Prof.cache-liked;
+                Prof.changed();
+            }
+        }
+        if Prof.cache-liked: SetRow {
+            icons: root.icons;
+            title: "Папка для кэша";
+            text: Prof.cache-path;
+            clicked => { Prof.pick-cache-folder(); }
         }
         Section { text: "Воспроизведение"; }
         SetRow {
