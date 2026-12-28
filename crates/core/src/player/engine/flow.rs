@@ -146,7 +146,7 @@ impl Engine {
     pub(super) fn resume(&mut self) {
         let was_paused = self.paused;
         self.play();
-        if was_paused && self.loaded && !self.paused {
+        if was_paused && !self.paused {
             if self.ynison.session.is_none() {
                 self.publish_start();
             } else {
@@ -239,11 +239,11 @@ impl Engine {
         self.clear_queue();
         self.q.reset();
         self.ynison.last_playback = None;
-        self.q.repeat = r.repeat;
         self.q.shuffle = r.order.is_some();
         self.set_source(r.source);
+        self.q.set_repeat(r.repeat);
         self.resume_at = Some((track.id.clone(), r.position));
-        self.ynison.remote_load = Some(self.gen + 1);
+        self.ynison.remote_load = Some((self.gen + 1, false));
         if self.q.is_wave() {
             self.feedback("radioStarted", None, None);
             self.q.queue.push_back(track);
